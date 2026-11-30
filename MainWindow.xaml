@@ -1,0 +1,169 @@
+<Window x:Class="MediaPill.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="MediaPill"
+        Width="244"
+        Height="48"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="False"
+        ResizeMode="NoResize">
+
+    <Window.Resources>
+        <SolidColorBrush x:Key="TextPrimaryBrush" Color="#F5FFFFFF"/>
+        <SolidColorBrush x:Key="TextSecondaryBrush" Color="#A8FFFFFF"/>
+        <SolidColorBrush x:Key="ButtonHoverBrush" Color="#14FFFFFF"/>
+        <SolidColorBrush x:Key="ButtonPressedBrush" Color="#0CFFFFFF"/>
+        <SolidColorBrush x:Key="ArtFallbackBgBrush" Color="#20FFFFFF"/>
+        <SolidColorBrush x:Key="ArtFallbackIconBrush" Color="#D9FFFFFF"/>
+
+        <Style x:Key="TaskbarMiniButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="BtnBorder"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="4">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Background" Value="{DynamicResource ButtonHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="BtnBorder" Property="Background" Value="{DynamicResource ButtonPressedBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <!-- Widget compacto integrado en la barra de tareas -->
+    <Border x:Name="TaskbarPill"
+            Width="236"
+            Height="40"
+            Padding="6,0,6,0"
+            CornerRadius="4"
+            Background="#01000000"
+            BorderBrush="Transparent"
+            BorderThickness="1"
+            Cursor="Hand"
+            VerticalAlignment="Center"
+            HorizontalAlignment="Left"
+            MouseEnter="TaskbarPill_MouseEnter"
+            MouseLeave="TaskbarPill_MouseLeave"
+            PreviewMouseLeftButtonDown="TaskbarPill_PreviewMouseLeftButtonDown"
+            MouseDown="TaskbarPill_MouseDown"
+            MouseLeftButtonUp="TaskbarPill_MouseLeftButtonUp"
+            MouseRightButtonUp="TaskbarPill_MouseRightButtonUp">
+
+        <Grid VerticalAlignment="Center">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Mini carátula con esquinas redondeadas limpias -->
+            <Border x:Name="TaskbarArtworkBorder"
+                    Grid.Column="0"
+                    Width="30"
+                    Height="30"
+                    CornerRadius="4"
+                    Background="{DynamicResource ArtFallbackBgBrush}"
+                    VerticalAlignment="Center">
+                <Path x:Name="TaskbarArtworkFallback"
+                      Data="M12,3V13.55C11.41,13.21 10.73,13 10,13A4,4 0 1,0 14,17V7H18V3H12Z"
+                      Fill="{DynamicResource ArtFallbackIconBrush}"
+                      Width="13"
+                      Height="13"
+                      Stretch="Uniform"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"/>
+            </Border>
+
+            <!-- Metadatos con OpacityMask degradado en el borde derecho para títulos largos -->
+            <Grid x:Name="TaskbarMetaPanel"
+                  Grid.Column="1"
+                  Margin="8,0,6,0"
+                  VerticalAlignment="Center"
+                  ClipToBounds="True">
+                <Grid.OpacityMask>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                        <GradientStop Color="#FF000000" Offset="0.0"/>
+                        <GradientStop Color="#FF000000" Offset="0.84"/>
+                        <GradientStop Color="#00000000" Offset="1.0"/>
+                    </LinearGradientBrush>
+                </Grid.OpacityMask>
+
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="TaskbarTitleText"
+                               Text="No media playing"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               FontFamily="Segoe UI Variable Text, Segoe UI"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               TextWrapping="NoWrap"/>
+                    <TextBlock x:Name="TaskbarArtistText"
+                               Text="MediaPill"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               FontFamily="Segoe UI Variable Small, Segoe UI"
+                               FontSize="11"
+                               TextWrapping="NoWrap"/>
+                </StackPanel>
+            </Grid>
+
+            <!-- Botón rápido Play/Pausa plano estilo Fluent -->
+            <Button x:Name="TaskbarPlayButton"
+                    Grid.Column="2"
+                    Style="{StaticResource TaskbarMiniButtonStyle}"
+                    VerticalAlignment="Center"
+                    HorizontalAlignment="Center"
+                    ToolTip="Play / Pause"
+                    Click="PlayPauseButton_Click">
+                <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Path x:Name="TaskbarPlayIcon"
+                          Data="M8,5.14V19.14L19,12.14L8,5.14Z"
+                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                          Width="11"
+                          Height="11"
+                          Margin="1.5,0,0,0"
+                          HorizontalAlignment="Center"
+                          VerticalAlignment="Center"
+                          Stretch="Uniform"/>
+                        <Path x:Name="TaskbarPauseIcon"
+                              Data="M6,5H10V19H6V5M14,5H18V19H14V5Z"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              Width="10"
+                              Height="11"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              Stretch="Uniform"
+                              Visibility="Collapsed"/>
+                        <Path x:Name="TaskbarNextFlashIcon"
+                              Data="M16,18H18V6H16M6,18L14.5,12L6,6V18Z"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              Width="11"
+                              Height="11"
+                              HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              Stretch="Uniform"
+                              Visibility="Collapsed"/>
+                    </Grid>
+            </Button>
+        </Grid>
+    </Border>
+</Window>

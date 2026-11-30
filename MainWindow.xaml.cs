@@ -1,0 +1,514 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using MediaPill.Helpers;
+using MediaPill.Services;
+using Microsoft.Win32;
+using MediaState = MediaPill.Models.MediaState;
+
+namespace MediaPill;
+
+public partial class MainWindow : Window
+{
+    private const double ActiveTaskbarWidth = 236.0;
+    private const double IdleTaskbarWidth = 42.0;
+
+    private static readonly SolidColorBrush TransparentHitBrush =
+        new(System.Windows.Media.Color.FromArgb(1, 0, 0, 0));
+
+    private readonly MediaService _mediaService;
+    private readonly ThemeService _themeService;
+    private readonly FlyoutWindow _flyoutWindow;
+    private readonly DispatcherTimer _skipFlashTimer;
+    private readonly NativeMethods.WinEventDelegate _winEventCallback;
+
+    private HwndSource? _hwndSource;
+    private uint _taskbarCreatedMsg;
+    private IntPtr _foregroundHook = IntPtr.Zero;
+    private IntPtr _ownerTaskbarHwnd = IntPtr.Zero;
+
+    private MediaState _state = MediaState.Empty;
+    private byte[]? _lastThumbnailRef;
+    private double _lastTaskbarTopDips;
+    private bool _isTaskbarHovered;
+    private bool _isFlashingNext;
+    private bool _suppressNextFlyoutOpen;
+    private bool _hiddenByUser;
+    private bool _hiddenByFullscreen;
+
+    public bool IsHiddenByUser => _hiddenByUser;
+
+    public MainWindow(MediaService mediaService, ThemeService themeService, FlyoutWindow flyoutWindow)
+    {
+        InitializeComponent();
+
+        _mediaService = mediaService;
+        _themeService = themeService;
+        _flyoutWindow = flyoutWindow;
+
+        _mediaService.MediaChanged += OnMediaChanged;
+        _themeService.ThemeChanged += OnThemeChanged;
+        _flyoutWindow.FlyoutClosed += OnFlyoutClosed;
+
+        // Timer de un solo disparo (detenido en reposo) para mostrar brevemente el ícono de siguiente al clic derecho
+        _skipFlashTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(450)
+        };
+        _skipFlashTimer.Tick += (_, _) =>
+        {
+            _skipFlashTimer.Stop();
+            _isFlashingNext = false;
+            UpdatePlaybackIcon();
+        };
+
+        _winEventCallback = OnForegroundChanged;
+
+        SourceInitialized += (_, _) =>
+        {
+            ConfigureWindowStyles();
+
+            _taskbarCreatedMsg = NativeMethods.RegisterWindowMessage("TaskbarCreated");
+            _hwndSource = HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+            _hwndSource?.AddHook(WndProc);
+
+            AttachToTaskbarPosition();
+
+            _foregroundHook = NativeMethods.SetWinEventHook(
+                NativeMethods.EventSystemForeground,
+                NativeMethods.EventSystemForeground,
+                IntPtr.Zero,
+                _winEventCallback,
+                0,
+                0,
+                NativeMethods.WinEventOutOfContext);
+        };
+
+        Loaded += (_, _) =>
+        {
+            ApplyTheme(_themeService.Current);
+            AttachToTaskbarPosition();
+            ApplyMediaState(_mediaService.CurrentState, forceResync: true);
+            UpdateFullscreenVisibility();
+        };
+
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+
+        Closed += (_, _) =>
+        {
+            _skipFlashTimer.Stop();
+            _hwndSource?.RemoveHook(WndProc);
+            if (_foregroundHook != IntPtr.Zero)
+            {
+                NativeMethods.UnhookWinEvent(_foregroundHook);
+                _foregroundHook = IntPtr.Zero;
+            }
+            SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            _mediaService.MediaChanged -= OnMediaChanged;
+            _themeService.ThemeChanged -= OnThemeChanged;
+            _flyoutWindow.FlyoutClosed -= OnFlyoutClosed;
+        };
+
+        ApplyTheme(_themeService.Current);
+    }
+
+    private void OnThemeChanged(ThemePalette palette)
+    {
+        Dispatcher.BeginInvoke(() => ApplyTheme(palette));
+    }
+
+    private void ApplyTheme(ThemePalette palette)
+    {
+        Resources["TextPrimaryBrush"] = palette.TextPrimary;
+        Resources["TextSecondaryBrush"] = palette.TextSecondary;
+        Resources["ButtonHoverBrush"] = palette.ButtonHoverBg;
+        Resources["ButtonPressedBrush"] = palette.ButtonPressedBg;
+        Resources["ArtFallbackBgBrush"] = palette.ArtFallbackBg;
+        Resources["ArtFallbackIconBrush"] = palette.ArtFallbackIcon;
+
+        if (_lastThumbnailRef is null)
+        {
+            TaskbarArtworkBorder.Background = palette.ArtFallbackBg;
+        }
+
+        UpdateVisualState();
+    }
+
+    private void OnFlyoutClosed()
+    {
+        Dispatcher.BeginInvoke(UpdateVisualState);
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (_taskbarCreatedMsg != 0 && (uint)msg == _taskbarCreatedMsg)
+        {
+            _ownerTaskbarHwnd = IntPtr.Zero;
+            Dispatcher.BeginInvoke(() =>
+            {
+                AttachToTaskbarPosition();
+                UpdateFullscreenVisibility();
+            }, DispatcherPriority.Background);
+        }
+
+        return IntPtr.Zero;
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        Dispatcher.BeginInvoke(AttachToTaskbarPosition, DispatcherPriority.Loaded);
+    }
+
+    public void SetUserHidden(bool hidden)
+    {
+        _hiddenByUser = hidden;
+        if (_hiddenByUser)
+        {
+            _flyoutWindow.CloseFlyout();
+            Hide();
+        }
+        else
+        {
+            UpdateFullscreenVisibility();
+            if (!_hiddenByFullscreen)
+            {
+                Show();
+                AttachToTaskbarPosition();
+            }
+        }
+    }
+
+    private void OnForegroundChanged(
+        IntPtr hWinEventHook,
+        uint eventType,
+        IntPtr hwnd,
+        int idObject,
+        int idChild,
+        uint dwEventThread,
+        uint dwmsEventTime)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            UpdateFullscreenVisibility();
+            if (IsVisible)
+            {
+                EnsureAboveTaskbar();
+            }
+        });
+    }
+
+    private void UpdateFullscreenVisibility()
+    {
+        if (_hiddenByUser) return;
+
+        var selfHwnd = new WindowInteropHelper(this).Handle;
+        var taskbarHwnd = TaskbarHelper.GetTaskbarHandle();
+        bool isFullscreen = TaskbarHelper.IsFullscreenAppActive(selfHwnd, taskbarHwnd);
+
+        if (isFullscreen && !_hiddenByFullscreen)
+        {
+            _hiddenByFullscreen = true;
+            _flyoutWindow.CloseFlyout();
+            Hide();
+        }
+        else if (!isFullscreen && _hiddenByFullscreen)
+        {
+            _hiddenByFullscreen = false;
+            Show();
+            AttachToTaskbarPosition();
+        }
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(AttachToTaskbarPosition, DispatcherPriority.Loaded);
+    }
+
+    private void ConfigureWindowStyles()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+
+        int exStyle = NativeMethods.GetWindowLong(hwnd, NativeMethods.GwlExStyle);
+        NativeMethods.SetWindowLong(
+            hwnd,
+            NativeMethods.GwlExStyle,
+            exStyle | NativeMethods.WsExToolWindow | NativeMethods.WsExNoActivate);
+    }
+
+    private void EnsureAboveTaskbar()
+    {
+        if (!IsVisible) return;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+
+        NativeMethods.SetWindowPos(
+            hwnd,
+            NativeMethods.HwndTopMost,
+            0,
+            0,
+            0,
+            0,
+            NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate);
+    }
+
+    public void AttachToTaskbarPosition()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        var taskbarHwnd = TaskbarHelper.GetTaskbarHandle();
+
+        if (hwnd != IntPtr.Zero && taskbarHwnd != IntPtr.Zero && taskbarHwnd != _ownerTaskbarHwnd)
+        {
+            NativeMethods.SetWindowLongPtr(hwnd, NativeMethods.GwlHwndParent, taskbarHwnd);
+            _ownerTaskbarHwnd = taskbarHwnd;
+        }
+
+        if (taskbarHwnd != IntPtr.Zero && NativeMethods.GetWindowRect(taskbarHwnd, out var tbRect))
+        {
+            var source = PresentationSource.FromVisual(this);
+            double scaleX = source?.CompositionTarget?.TransformFromDevice.M11 ?? 1.0;
+            double scaleY = source?.CompositionTarget?.TransformFromDevice.M22 ?? 1.0;
+
+            double tbTop = tbRect.Top * scaleY;
+            double tbHeight = Math.Max(40.0, (tbRect.Bottom - tbRect.Top) * scaleY);
+            double widgetWidth = _state.HasSession ? ActiveTaskbarWidth : IdleTaskbarWidth;
+
+            Height = tbHeight;
+            Left = TaskbarHelper.CalculateSafeLeftDips(taskbarHwnd, tbRect, scaleX, widgetWidth);
+            Top = tbTop;
+            _lastTaskbarTopDips = tbTop;
+        }
+        else
+        {
+            Height = 48.0;
+            Left = 8.0;
+            Top = SystemParameters.PrimaryScreenHeight - Height;
+            _lastTaskbarTopDips = Top;
+        }
+
+        EnsureAboveTaskbar();
+    }
+
+    private void OnMediaChanged(MediaState incoming)
+    {
+        Dispatcher.BeginInvoke(() => ApplyMediaState(incoming, forceResync: false));
+    }
+
+    private void ApplyMediaState(MediaState incoming, bool forceResync)
+    {
+        bool sessionPresenceChanged = incoming.HasSession != _state.HasSession;
+        _state = incoming;
+
+        TaskbarTitleText.Text = _state.HasSession
+            ? (string.IsNullOrWhiteSpace(_state.Title) ? "Now Playing" : _state.Title)
+            : "No media playing";
+
+        TaskbarArtistText.Text = _state.HasSession
+            ? (!string.IsNullOrWhiteSpace(_state.Artist)
+                ? _state.Artist
+                : (!string.IsNullOrWhiteSpace(_state.Album) ? _state.Album : _state.SourceDisplayName))
+            : "MediaPill";
+
+        UpdateThumbnail(_state.HasSession ? _state.ThumbnailBytes : null);
+        UpdatePlaybackIcon();
+
+        _flyoutWindow.UpdateMedia(_state, forceResync);
+
+        UpdateVisualState();
+
+        if (sessionPresenceChanged && !TaskbarHelper.IsTaskbarCentered())
+        {
+            AttachToTaskbarPosition();
+        }
+    }
+
+    private void UpdatePlaybackIcon()
+    {
+        if (_isFlashingNext)
+        {
+            TaskbarPlayIcon.Visibility = Visibility.Collapsed;
+            TaskbarPauseIcon.Visibility = Visibility.Collapsed;
+            TaskbarNextFlashIcon.Visibility = Visibility.Visible;
+            return;
+        }
+
+        TaskbarNextFlashIcon.Visibility = Visibility.Collapsed;
+        TaskbarPlayIcon.Visibility = _state.IsPlaying ? Visibility.Collapsed : Visibility.Visible;
+        TaskbarPauseIcon.Visibility = _state.IsPlaying ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void FlashNextIcon()
+    {
+        _isFlashingNext = true;
+        UpdatePlaybackIcon();
+        _skipFlashTimer.Stop();
+        _skipFlashTimer.Start();
+    }
+
+    private void UpdateThumbnail(byte[]? bytes)
+    {
+        if (bytes is null || bytes.Length == 0)
+        {
+            _lastThumbnailRef = null;
+            TaskbarArtworkBorder.Background = _themeService.Current.ArtFallbackBg;
+            TaskbarArtworkFallback.Visibility = Visibility.Visible;
+            return;
+        }
+
+        if (ReferenceEquals(bytes, _lastThumbnailRef))
+        {
+            return;
+        }
+
+        try
+        {
+            using var ms = new MemoryStream(bytes);
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.DecodePixelWidth = 96;
+            bitmap.StreamSource = ms;
+            bitmap.EndInit();
+            bitmap.Freeze();
+
+            var brush = new ImageBrush(bitmap)
+            {
+                Stretch = Stretch.UniformToFill
+            };
+            RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.HighQuality);
+            brush.Freeze();
+
+            _lastThumbnailRef = bytes;
+            TaskbarArtworkBorder.Background = brush;
+            TaskbarArtworkFallback.Visibility = Visibility.Collapsed;
+        }
+        catch
+        {
+            _lastThumbnailRef = null;
+            TaskbarArtworkBorder.Background = _themeService.Current.ArtFallbackBg;
+            TaskbarArtworkFallback.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void UpdateVisualState()
+    {
+        var palette = _themeService.Current;
+        bool highlight = _isTaskbarHovered || _flyoutWindow.IsVisible;
+
+        TaskbarPill.Background = highlight ? palette.TaskbarHoverBg : TransparentHitBrush;
+        TaskbarPill.BorderBrush = highlight ? palette.TaskbarHoverBorder : System.Windows.Media.Brushes.Transparent;
+
+        if (!_state.HasSession)
+        {
+            TaskbarPill.Width = IdleTaskbarWidth;
+            TaskbarPill.Opacity = _isTaskbarHovered ? 0.85 : 0.45;
+            TaskbarMetaPanel.Visibility = Visibility.Collapsed;
+            TaskbarPlayButton.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            TaskbarPill.Width = ActiveTaskbarWidth;
+            TaskbarPill.Opacity = 1.0;
+            TaskbarMetaPanel.Visibility = Visibility.Visible;
+            TaskbarPlayButton.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void TaskbarPill_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        _isTaskbarHovered = true;
+        UpdateVisualState();
+    }
+
+    private void TaskbarPill_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        _isTaskbarHovered = false;
+        UpdateVisualState();
+    }
+
+    private async void TaskbarPill_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!_state.HasSession) return;
+
+        // Clic central (rueda) -> Play / Pausa directo sin abrir la tarjeta
+        if (e.ChangedButton == MouseButton.Middle)
+        {
+            e.Handled = true;
+            await _mediaService.PlayPauseAsync();
+        }
+    }
+
+    private async void TaskbarPill_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_state.HasSession) return;
+
+        // Clic derecho -> Siguiente canción directo con feedback visual breve del ícono >|
+        e.Handled = true;
+        FlashNextIcon();
+        await _mediaService.NextAsync();
+    }
+
+    private void TaskbarPill_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!_state.HasSession) return;
+
+        if (IsDescendantOf<System.Windows.Controls.Button>(e.OriginalSource as DependencyObject))
+        {
+            _suppressNextFlyoutOpen = false;
+            return;
+        }
+
+        // Si la tarjeta estaba abierta (o acaba de cerrarse por Deactivated al presionar aquí),
+        // suprimir la reapertura en MouseLeftButtonUp para que el segundo clic la cierre limpiamente
+        _suppressNextFlyoutOpen = _flyoutWindow.IsVisible || _flyoutWindow.WasJustDeactivated;
+        if (_suppressNextFlyoutOpen && _flyoutWindow.IsVisible)
+        {
+            _flyoutWindow.CloseFlyout();
+        }
+    }
+
+    private void TaskbarPill_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_state.HasSession) return;
+
+        if (IsDescendantOf<System.Windows.Controls.Button>(e.OriginalSource as DependencyObject))
+        {
+            return;
+        }
+
+        if (_suppressNextFlyoutOpen || _flyoutWindow.IsVisible || _flyoutWindow.WasJustDeactivated)
+        {
+            _suppressNextFlyoutOpen = false;
+            _flyoutWindow.CloseFlyout();
+        }
+        else
+        {
+            _flyoutWindow.UpdateMedia(_state, forceResync: true);
+            _flyoutWindow.OpenAt(Left, _lastTaskbarTopDips);
+        }
+
+        UpdateVisualState();
+        e.Handled = true;
+    }
+
+    private static bool IsDescendantOf<T>(DependencyObject? source) where T : DependencyObject
+    {
+        while (source is not null)
+        {
+            if (source is T) return true;
+            source = VisualTreeHelper.GetParent(source);
+        }
+        return false;
+    }
+
+    private async void PlayPauseButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_state.HasSession) return;
+        await _mediaService.PlayPauseAsync();
+    }
+}

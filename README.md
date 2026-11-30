@@ -1,0 +1,90 @@
+# MediaPill
+
+A minimalist, native **Windows 11 Fluent** media widget embedded directly on the left side of the taskbar. Built with **C# / WPF (.NET 8)** and Windows Global System Media Transport Controls (`Windows.Media.Control`), tailored for **Apple Music** and any GSMTC-compatible app (Spotify, Chrome, Edge, VLC, and more) with **~23 MB RAM** and **0% idle CPU usage**.
+
+[![Release](https://img.shields.io/github/v/release/JorgeB12/MediaPill?label=version&color=60CDFF)](https://github.com/JorgeB12/MediaPill/releases)
+[![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/download/dotnet/8.0)
+[![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white)](https://www.microsoft.com/windows/windows-11)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
+
+<!--
+Replace this placeholder once you add your screenshot or GIF to `assets/demo.gif`:
+![MediaPill Demo](assets/demo.gif)
+-->
+
+---
+
+## Key Features
+
+### Native Windows 11 Fluent Design
+* **Real DWM Acrylic & Rounded Corners:** The flyout card uses a dedicated window with `DWMWA_SYSTEMBACKDROP_TYPE` (`DWMSBT_TRANSIENTWINDOW`) and `DWMWA_WINDOW_CORNER_PREFERENCE` (`DWMWCP_ROUND`), matching Windows 11 Quick Settings.
+* **Live Light / Dark Theme & Accent Color:** Reads `SystemUsesLightTheme` and `DWM\AccentColor` from the Windows Registry and updates automatically via `SystemEvents.UserPreferenceChanged`.
+* **Polished Animations & Typography:** Smooth `slide-up` + `fade-in` transition (`CubicEase`), cleanly rounded album artwork (`ImageBrush`), and a soft right-edge `OpacityMask` gradient fade for long track titles.
+
+### Rock-Solid Taskbar Integration
+* **Atomic Z-Order on `Shell_TrayWnd`:** Attached as an owned window of the taskbar (`GWLP_HWNDPARENT`) paired with an `EVENT_SYSTEM_FOREGROUND` hook to stay reliably above the taskbar without flickering.
+* **Explorer Restart Recovery:** Listens for `RegisterWindowMessage("TaskbarCreated")` to automatically re-attach and reposition if `explorer.exe` restarts.
+* **Fullscreen Auto-Hide:** Detects fullscreen games, videos, and presentations using `SHQueryUserNotificationState` and active monitor bounds.
+* **Alignment, Collision & DPI Awareness:** Respects `TaskbarAl` (centered vs. left-aligned taskbar), `TaskbarDa` (Widgets button), display changes, and dynamic DPI scaling (`OnDpiChanged`).
+
+### Multi-Session GSMTC & Playback
+* **Apple Music Priority:** Uses `GetSessions()` and `SessionsChanged` so browser tabs don't hijack the widget while Apple Music is playing, with a discreet `< 1/2 >` session switcher inside the flyout when multiple sessions are active.
+* **Fluid Progress & Conditional Seeking:** 100 ms interpolation with `LastUpdatedTime` compensation; read-only for Apple Music and interactive click/drag scrubbing for apps that support `IsPlaybackPositionEnabled` (Spotify, browsers).
+* **Reliable Previous Track:** Automatically falls back to `VK_MEDIA_PREV_TRACK` when Apple Music reports `IsPreviousEnabled = False`.
+
+### Efficiency & System Tray
+* **0% Idle CPU:** All timers stop completely while the flyout is closed or playback is paused; opening the flyout computes the exact position instantaneously via `RawPositionMs + (UtcNow - TimelineLastUpdated)`.
+* **Single-Instance Guard:** Uses a global `Mutex` (`Global\MediaPill_SingleInstance_Mutex`) to prevent duplicate windows or tray icons.
+* **Start with Windows:** Built-in toggle in the System Tray menu (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
+
+---
+
+## Controls & Shortcuts
+
+| Action | Behavior |
+| --- | --- |
+| **Left click** on taskbar widget | Toggle the Fluent flyout card |
+| **Middle click (wheel)** on taskbar widget | Quick **Play / Pause** without opening the flyout |
+| **Right click** on taskbar widget | Skip to **Next track** (briefly flashes `>|`) |
+| **Click artwork or title** inside the flyout | Bring the source media application to the foreground |
+| **Left click** on System Tray icon | Show / Hide the taskbar widget |
+| **Right click** on System Tray icon | Menu with **Show / Hide**, **Start with Windows**, and **Exit** |
+
+---
+
+## Installation & Usage
+
+Download the latest release from **[GitHub Releases](https://github.com/JorgeB12/MediaPill/releases)**:
+
+* **`MediaPill-win-x64-portable.zip` (Recommended / lightweight):** Small single-file executable; requires the [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0).
+* **`MediaPill-win-x64-standalone.zip` (Self-contained):** Bundles the .NET 8 runtime inside a single `.exe`; runs out of the box with no extra installs.
+
+1. Extract the `.zip` anywhere you like and run `MediaPill.exe`.
+2. *(Optional)* Right-click the **MediaPill** icon in the System Tray and enable **Start with Windows**.
+
+> **Note about Windows SmartScreen:** Because MediaPill is an open-source project without a commercial code-signing certificate, Windows Defender SmartScreen may display *"Windows protected your PC"* on first launch. If you trust the release (or prefer building from source below), click **More info** → **Run anyway**.
+
+---
+
+## Building from Source
+
+### Requirements
+* Windows 11 (or Windows 10 2004+)
+* [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
+
+### Commands
+
+```powershell
+# 1. Clone the repository
+git clone https://github.com/JorgeB12/MediaPill.git
+cd MediaPill
+
+# 2. Run in development mode
+dotnet run --project MediaPill.csproj
+
+# 3. Publish single-file executable (portable, requires .NET 8 Runtime)
+dotnet publish MediaPill.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o publish
+
+# 4. Publish single-file executable (standalone, no dependencies)
+dotnet publish MediaPill.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o publish-standalone
+```

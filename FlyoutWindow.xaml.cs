@@ -1,0 +1,442 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using MediaPill.Helpers;
+using MediaPill.Services;
+using MediaState = MediaPill.Models.MediaState;
+
+namespace MediaPill;
+
+public partial class FlyoutWindow : Window
+{
+    private const double SingleSessionHeight = 144.0;
+    private const double MultiSessionHeight = 170.0;
+
+    private readonly MediaService _mediaService;
+    private readonly ThemeService _themeService;
+    private readonly DispatcherTimer _progressTimer;
+
+    private MediaState _state = MediaState.Empty;
+    private double _displayPositionMs;
+    private byte[]? _lastThumbnailRef;
+    private double _anchorLeftDips;
+    private double _anchorTaskbarTopDips;
+    private bool _isScrubbing;
+    private double _scrubPositionMs;
+    private DateTimeOffset _lastDeactivatedAt = DateTimeOffset.MinValue;
+
+    public bool WasJustDeactivated =>
+        (DateTimeOffset.UtcNow - _lastDeactivatedAt).TotalMilliseconds < 400;
+
+    public event Action? FlyoutClosed;
+
+    public FlyoutWindow(MediaService mediaService, ThemeService themeService)
+    {
+        InitializeComponent();
+
+        _mediaService = mediaService;
+        _themeService = themeService;
+
+        _progressTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(100)
+        };
+        _progressTimer.Tick += ProgressTimer_Tick;
+
+        _themeService.ThemeChanged += OnThemeChanged;
+
+        SourceInitialized += (_, _) =>
+        {
+            ApplyWindowBackdropAndStyle();
+            ApplyTheme(_themeService.Current);
+        };
+
+        Deactivated += (_, _) =>
+        {
+            _lastDeactivatedAt = DateTimeOffset.UtcNow;
+            CloseFlyout();
+        };
+
+        Closed += (_, _) =>
+        {
+            _progressTimer.Stop();
+            _themeService.ThemeChanged -= OnThemeChanged;
+        };
+
+        ApplyTheme(_themeService.Current);
+    }
+
+    private void ApplyWindowBackdropAndStyle()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+
+        int exStyle = NativeMethods.GetWindowLong(hwnd, NativeMethods.GwlExStyle);
+        NativeMethods.SetWindowLong(hwnd, NativeMethods.GwlExStyle, exStyle | NativeMethods.WsExToolWindow);
+
+        var margins = new NativeMethods.Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+        NativeMethods.DwmExtendFrameIntoClientArea(hwnd, ref margins);
+
+        int cornerPref = NativeMethods.DwmwcpRound;
+        NativeMethods.DwmSetWindowAttribute(
+            hwnd,
+            NativeMethods.DwmwaWindowCornerPreference,
+            ref cornerPref,
+            Marshal.SizeOf<int>());
+
+        int backdrop = NativeMethods.DwmsbtTransientWindow;
+        NativeMethods.DwmSetWindowAttribute(
+            hwnd,
+            NativeMethods.DwmwaSystemBackdropType,
+            ref backdrop,
+            Marshal.SizeOf<int>());
+
+        ApplyDwmDarkMode(_themeService.Current.IsLightTheme);
+    }
+
+    private void ApplyDwmDarkMode(bool isLightTheme)
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+
+        int useDark = isLightTheme ? 0 : 1;
+        NativeMethods.DwmSetWindowAttribute(
+            hwnd,
+            NativeMethods.DwmwaUseImmersiveDarkMode,
+            ref useDark,
+            Marshal.SizeOf<int>());
+    }
+
+    private void OnThemeChanged(ThemePalette palette)
+    {
+        Dispatcher.BeginInvoke(() => ApplyTheme(palette));
+    }
+
+    private void ApplyTheme(ThemePalette palette)
+    {
+        Resources["TextPrimaryBrush"] = palette.TextPrimary;
+        Resources["TextSecondaryBrush"] = palette.TextSecondary;
+        Resources["AccentBrush"] = palette.Accent;
+        Resources["ButtonHoverBrush"] = palette.ButtonHoverBg;
+        Resources["ButtonPressedBrush"] = palette.ButtonPressedBg;
+        Resources["TrackBgBrush"] = palette.TrackBg;
+        Resources["ArtFallbackBgBrush"] = palette.ArtFallbackBg;
+        Resources["ArtFallbackIconBrush"] = palette.ArtFallbackIcon;
+        Resources["FlyoutTintBrush"] = palette.FlyoutTintBg;
+
+        if (_lastThumbnailRef is null)
+        {
+            FlyoutArtworkBorder.Background = palette.ArtFallbackBg;
+        }
+
+        ApplyDwmDarkMode(palette.IsLightTheme);
+    }
+
+    public void UpdateMedia(MediaState incoming, bool forceResync)
+    {
+        bool trackChanged =
+            incoming.HasSession != _state.HasSession ||
+            incoming.SourceAppId != _state.SourceAppId ||
+            incoming.Title != _state.Title ||
+            incoming.Artist != _state.Artist ||
+            incoming.Album != _state.Album;
+
+        bool playStateChanged = incoming.IsPlaying != _state.IsPlaying;
+        _state = incoming;
+
+        if (!_state.HasSession)
+        {
+            CloseFlyout();
+            return;
+        }
+
+        double incomingInstantPos = ComputeInstantPositionMs(incoming);
+        double drift = Math.Abs(incomingInstantPos - _displayPositionMs);
+        if (!_isScrubbing && (forceResync || trackChanged || playStateChanged || !incoming.IsPlaying || drift > 1500.0))
+        {
+            _displayPositionMs = incomingInstantPos;
+        }
+
+        // Selector discreto de sesiones GSMTC (solo visible cuando hay >1 sesión activa)
+        bool hasMultiple = _state.SessionCount > 1;
+        SessionSelectorBar.Visibility = hasMultiple ? Visibility.Visible : Visibility.Collapsed;
+        SourceAppText.Text = _state.SourceDisplayName;
+        SessionCounterText.Text = $"{_state.SessionIndex + 1}/{_state.SessionCount}";
+
+        double desiredHeight = hasMultiple ? MultiSessionHeight : SingleSessionHeight;
+        if (Math.Abs(Height - desiredHeight) > 0.5)
+        {
+            Height = desiredHeight;
+            if (IsVisible)
+            {
+                Top = Math.Max(8.0, _anchorTaskbarTopDips - Height - 10.0);
+            }
+        }
+
+        string focusTooltip = $"Switch to {_state.SourceDisplayName}";
+        FlyoutTitleText.ToolTip = focusTooltip;
+        FlyoutArtworkBorder.ToolTip = focusTooltip;
+
+        FlyoutTitleText.Text = string.IsNullOrWhiteSpace(_state.Title) ? "Now Playing" : _state.Title;
+        FlyoutArtistText.Text = !string.IsNullOrWhiteSpace(_state.Artist)
+            ? _state.Artist
+            : (!string.IsNullOrWhiteSpace(_state.Album) ? _state.Album : _state.SourceDisplayName);
+
+        UpdateThumbnail(_state.ThumbnailBytes);
+
+        // Seek condicional: solo interactivo en apps compatibles (no Apple Music)
+        bool seekEnabled = _state.CanSeek && _state.DurationMs > 0;
+        ProgressHitArea.IsHitTestVisible = seekEnabled;
+        ProgressHitArea.Cursor = seekEnabled ? System.Windows.Input.Cursors.Hand : System.Windows.Input.Cursors.Arrow;
+
+        FlyoutPlayIcon.Visibility = _state.IsPlaying ? Visibility.Collapsed : Visibility.Visible;
+        FlyoutPauseIcon.Visibility = _state.IsPlaying ? Visibility.Visible : Visibility.Collapsed;
+
+        UpdateProgressVisuals();
+        SyncTimerState();
+    }
+
+    private static double ComputeInstantPositionMs(MediaState state)
+    {
+        double pos = state.RawPositionMs;
+        if (state.IsPlaying && state.TimelineLastUpdated > DateTimeOffset.UnixEpoch)
+        {
+            double elapsedMs = (DateTimeOffset.UtcNow - state.TimelineLastUpdated).TotalMilliseconds;
+            if (elapsedMs > 0 && (state.DurationMs <= 0 || elapsedMs <= state.DurationMs))
+            {
+                pos += elapsedMs;
+            }
+        }
+        else if (state.PositionMs > pos)
+        {
+            pos = state.PositionMs;
+        }
+
+        return state.DurationMs > 0 ? Math.Clamp(pos, 0, state.DurationMs) : Math.Max(0, pos);
+    }
+
+    public void OpenAt(double leftDips, double taskbarTopDips)
+    {
+        if (!_state.HasSession) return;
+
+        _anchorLeftDips = leftDips;
+        _anchorTaskbarTopDips = taskbarTopDips;
+
+        // Calcular posición instantánea al abrir la tarjeta antes de arrancar el timer de 100ms
+        _displayPositionMs = ComputeInstantPositionMs(_state);
+        _mediaService.SetActivePolling(true);
+
+        Height = _state.SessionCount > 1 ? MultiSessionHeight : SingleSessionHeight;
+
+        double maxLeft = Math.Max(8.0, SystemParameters.PrimaryScreenWidth - Width - 8.0);
+        Left = Math.Clamp(_anchorLeftDips, 8.0, maxLeft);
+        Top = Math.Max(8.0, _anchorTaskbarTopDips - Height - 10.0);
+
+        ContentRoot.Opacity = 0;
+        SlideTransform.Y = 14;
+
+        Show();
+        Activate();
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        ContentRoot.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150))
+        {
+            EasingFunction = ease
+        });
+        SlideTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(160))
+        {
+            EasingFunction = ease
+        });
+
+        Dispatcher.BeginInvoke(UpdateProgressVisuals, DispatcherPriority.Loaded);
+        SyncTimerState();
+    }
+
+    public void CloseFlyout()
+    {
+        if (!IsVisible) return;
+
+        _isScrubbing = false;
+        _progressTimer.Stop();
+        _mediaService.SetActivePolling(false);
+        Hide();
+        FlyoutClosed?.Invoke();
+    }
+
+    private void SyncTimerState()
+    {
+        if (IsVisible && _state.HasSession && _state.IsPlaying)
+        {
+            if (!_progressTimer.IsEnabled) _progressTimer.Start();
+        }
+        else
+        {
+            if (_progressTimer.IsEnabled) _progressTimer.Stop();
+        }
+    }
+
+    private void ProgressTimer_Tick(object? sender, EventArgs e)
+    {
+        if (!IsVisible || !_state.HasSession || !_state.IsPlaying)
+        {
+            _progressTimer.Stop();
+            return;
+        }
+
+        if (_isScrubbing) return;
+
+        if (_state.DurationMs > 0 && _displayPositionMs < _state.DurationMs)
+        {
+            _displayPositionMs = Math.Min(_state.DurationMs, _displayPositionMs + 100.0);
+            UpdateProgressVisuals();
+        }
+    }
+
+    private void UpdateProgressVisuals()
+    {
+        double duration = Math.Max(0, _state.DurationMs);
+        double activePos = _isScrubbing ? _scrubPositionMs : _displayPositionMs;
+        double clampedPos = duration > 0 ? Math.Clamp(activePos, 0, duration) : 0;
+        double ratio = duration > 0 ? clampedPos / duration : 0;
+
+        CurrentTimeText.Text = FormatTime(clampedPos);
+        DurationTimeText.Text = FormatTime(duration);
+
+        double trackWidth = ProgressTrack.ActualWidth;
+        ProgressFill.Width = trackWidth > 0 ? trackWidth * ratio : 0;
+    }
+
+    private static string FormatTime(double ms)
+    {
+        var totalSeconds = Math.Max(0, (int)Math.Floor(ms / 1000.0));
+        return $"{totalSeconds / 60}:{totalSeconds % 60:D2}";
+    }
+
+    private void UpdateThumbnail(byte[]? bytes)
+    {
+        if (bytes is null || bytes.Length == 0)
+        {
+            _lastThumbnailRef = null;
+            FlyoutArtworkBorder.Background = _themeService.Current.ArtFallbackBg;
+            FlyoutArtworkFallback.Visibility = Visibility.Visible;
+            return;
+        }
+
+        if (ReferenceEquals(bytes, _lastThumbnailRef))
+        {
+            return;
+        }
+
+        try
+        {
+            using var ms = new MemoryStream(bytes);
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.DecodePixelWidth = 96;
+            bitmap.StreamSource = ms;
+            bitmap.EndInit();
+            bitmap.Freeze();
+
+            var brush = new ImageBrush(bitmap)
+            {
+                Stretch = Stretch.UniformToFill
+            };
+            RenderOptions.SetBitmapScalingMode(brush, BitmapScalingMode.HighQuality);
+            brush.Freeze();
+
+            _lastThumbnailRef = bytes;
+            FlyoutArtworkBorder.Background = brush;
+            FlyoutArtworkFallback.Visibility = Visibility.Collapsed;
+        }
+        catch
+        {
+            _lastThumbnailRef = null;
+            FlyoutArtworkBorder.Background = _themeService.Current.ArtFallbackBg;
+            FlyoutArtworkFallback.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void FocusSourceApp_Click(object sender, MouseButtonEventArgs e)
+    {
+        if (!_state.HasSession) return;
+        _mediaService.FocusSourceApp();
+        CloseFlyout();
+        e.Handled = true;
+    }
+
+    private async void PrevSessionButton_Click(object sender, RoutedEventArgs e)
+    {
+        await _mediaService.SelectPreviousSessionAsync();
+    }
+
+    private async void NextSessionButton_Click(object sender, RoutedEventArgs e)
+    {
+        await _mediaService.SelectNextSessionAsync();
+    }
+
+    private async void PlayPauseButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_state.HasSession) return;
+        await _mediaService.PlayPauseAsync();
+    }
+
+    private async void NextButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_state.HasSession) return;
+        await _mediaService.NextAsync();
+    }
+
+    private async void PrevButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_state.HasSession) return;
+        await _mediaService.PreviousAsync();
+    }
+
+    private double PositionFromMouse(System.Windows.Input.MouseEventArgs e)
+    {
+        double width = ProgressTrack.ActualWidth;
+        if (width <= 0 || _state.DurationMs <= 0) return 0;
+
+        var point = e.GetPosition(ProgressTrack);
+        double ratio = Math.Clamp(point.X / width, 0.0, 1.0);
+        return ratio * _state.DurationMs;
+    }
+
+    private void ProgressHitArea_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!_state.HasSession || !_state.CanSeek || _state.DurationMs <= 0) return;
+
+        _isScrubbing = true;
+        ProgressHitArea.CaptureMouse();
+        _scrubPositionMs = PositionFromMouse(e);
+        UpdateProgressVisuals();
+        e.Handled = true;
+    }
+
+    private void ProgressHitArea_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (!_isScrubbing) return;
+        _scrubPositionMs = PositionFromMouse(e);
+        UpdateProgressVisuals();
+    }
+
+    private async void ProgressHitArea_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_isScrubbing) return;
+
+        _isScrubbing = false;
+        ProgressHitArea.ReleaseMouseCapture();
+
+        _displayPositionMs = _scrubPositionMs;
+        UpdateProgressVisuals();
+        await _mediaService.SeekAsync(_displayPositionMs);
+        e.Handled = true;
+    }
+}
