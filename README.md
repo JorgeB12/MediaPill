@@ -37,6 +37,7 @@ A minimalist, native **Windows 11 Fluent** media widget embedded directly on the
 * **0% Idle CPU:** All timers stop completely while the flyout is closed or playback is paused; opening the flyout computes the exact position instantaneously via `RawPositionMs + (UtcNow - TimelineLastUpdated)`.
 * **Single-Instance Guard:** Uses a global `Mutex` (`Global\MediaPill_SingleInstance_Mutex`) to prevent duplicate windows or tray icons.
 * **Start with Windows:** Built-in toggle in the System Tray menu (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
+* **English & Spanish UI:** Automatically matches your Windows display language on first launch, with instant live switching via **System Tray → Language** (`English` / `Español`).
 
 ---
 
@@ -49,7 +50,7 @@ A minimalist, native **Windows 11 Fluent** media widget embedded directly on the
 | **Right click** on taskbar widget | Skip to **Next track** (briefly flashes `>|`) |
 | **Click artwork or title** inside the flyout | Bring the source media application to the foreground |
 | **Left click** on System Tray icon | Show / Hide the taskbar widget |
-| **Right click** on System Tray icon | Menu with **Show / Hide**, **Start with Windows**, and **Exit** |
+| **Right click** on System Tray icon | Menu with **Show / Hide**, **Start with Windows**, **Language** (`English` / `Español`), and **Exit** |
 
 ---
 

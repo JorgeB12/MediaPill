@@ -50,6 +50,7 @@ public partial class FlyoutWindow : Window
         _progressTimer.Tick += ProgressTimer_Tick;
 
         _themeService.ThemeChanged += OnThemeChanged;
+        LocalizationService.LanguageChanged += OnLanguageChanged;
 
         SourceInitialized += (_, _) =>
         {
@@ -67,9 +68,40 @@ public partial class FlyoutWindow : Window
         {
             _progressTimer.Stop();
             _themeService.ThemeChanged -= OnThemeChanged;
+            LocalizationService.LanguageChanged -= OnLanguageChanged;
         };
 
         ApplyTheme(_themeService.Current);
+        ApplyLocalization();
+    }
+
+    private void OnLanguageChanged(AppLanguage _)
+    {
+        Dispatcher.BeginInvoke(ApplyLocalization);
+    }
+
+    private void ApplyLocalization()
+    {
+        PrevSessionButton.ToolTip = LocalizationService.PreviousSession;
+        NextSessionButton.ToolTip = LocalizationService.NextSession;
+        FlyoutPrevButton.ToolTip = LocalizationService.Previous;
+        FlyoutPlayButton.ToolTip = LocalizationService.PlayPause;
+        FlyoutNextButton.ToolTip = LocalizationService.Next;
+
+        if (_state.HasSession)
+        {
+            string focusTooltip = LocalizationService.SwitchToApp(_state.SourceDisplayName);
+            FlyoutTitleText.ToolTip = focusTooltip;
+            FlyoutArtworkBorder.ToolTip = focusTooltip;
+            if (string.IsNullOrWhiteSpace(_state.Title))
+            {
+                FlyoutTitleText.Text = LocalizationService.NowPlaying;
+            }
+        }
+        else
+        {
+            FlyoutTitleText.Text = LocalizationService.NoMediaPlaying;
+        }
     }
 
     private void ApplyWindowBackdropAndStyle()
@@ -179,11 +211,11 @@ public partial class FlyoutWindow : Window
             }
         }
 
-        string focusTooltip = $"Switch to {_state.SourceDisplayName}";
+        string focusTooltip = LocalizationService.SwitchToApp(_state.SourceDisplayName);
         FlyoutTitleText.ToolTip = focusTooltip;
         FlyoutArtworkBorder.ToolTip = focusTooltip;
 
-        FlyoutTitleText.Text = string.IsNullOrWhiteSpace(_state.Title) ? "Now Playing" : _state.Title;
+        FlyoutTitleText.Text = string.IsNullOrWhiteSpace(_state.Title) ? LocalizationService.NowPlaying : _state.Title;
         FlyoutArtistText.Text = !string.IsNullOrWhiteSpace(_state.Artist)
             ? _state.Artist
             : (!string.IsNullOrWhiteSpace(_state.Album) ? _state.Album : _state.SourceDisplayName);

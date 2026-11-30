@@ -106,7 +106,8 @@
                 <StackPanel Grid.Column="1"
                             Orientation="Horizontal"
                             VerticalAlignment="Center">
-                    <Button Style="{StaticResource SessionArrowButtonStyle}"
+                    <Button x:Name="PrevSessionButton"
+                            Style="{StaticResource SessionArrowButtonStyle}"
                             ToolTip="Previous session"
                             Click="PrevSessionButton_Click">
                         <Path Data="M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z"
@@ -124,7 +125,8 @@
                                Margin="4,0"
                                VerticalAlignment="Center"/>
 
-                    <Button Style="{StaticResource SessionArrowButtonStyle}"
+                    <Button x:Name="NextSessionButton"
+                            Style="{StaticResource SessionArrowButtonStyle}"
                             ToolTip="Next session"
                             Click="NextSessionButton_Click">
                         <Path Data="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"
@@ -242,7 +244,8 @@
                         Orientation="Horizontal"
                         HorizontalAlignment="Center"
                         Margin="0,2,0,0">
-                <Button Style="{StaticResource FluentIconButtonStyle}"
+                <Button x:Name="FlyoutPrevButton"
+                        Style="{StaticResource FluentIconButtonStyle}"
                         ToolTip="Previous"
                         Click="PrevButton_Click"
                         Margin="0,0,12,0">
@@ -253,7 +256,8 @@
                           Stretch="Uniform"/>
                 </Button>
 
-                <Button Style="{StaticResource FluentIconButtonStyle}"
+                <Button x:Name="FlyoutPlayButton"
+                        Style="{StaticResource FluentIconButtonStyle}"
                         ToolTip="Play / Pause"
                         Click="PlayPauseButton_Click"
                         Margin="0,0,12,0">
@@ -279,7 +283,8 @@
                     </Grid>
                 </Button>
 
-                <Button Style="{StaticResource FluentIconButtonStyle}"
+                <Button x:Name="FlyoutNextButton"
+                        Style="{StaticResource FluentIconButtonStyle}"
                         ToolTip="Next"
                         Click="NextButton_Click">
                     <Path Data="M16,18H18V6H16M6,18L14.5,12L6,6V18Z"

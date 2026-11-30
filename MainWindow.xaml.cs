@@ -53,6 +53,7 @@ public partial class MainWindow : Window
         _mediaService.MediaChanged += OnMediaChanged;
         _themeService.ThemeChanged += OnThemeChanged;
         _flyoutWindow.FlyoutClosed += OnFlyoutClosed;
+        LocalizationService.LanguageChanged += OnLanguageChanged;
 
         // Timer de un solo disparo (detenido en reposo) para mostrar brevemente el ícono de siguiente al clic derecho
         _skipFlashTimer = new DispatcherTimer
@@ -111,9 +112,24 @@ public partial class MainWindow : Window
             _mediaService.MediaChanged -= OnMediaChanged;
             _themeService.ThemeChanged -= OnThemeChanged;
             _flyoutWindow.FlyoutClosed -= OnFlyoutClosed;
+            LocalizationService.LanguageChanged -= OnLanguageChanged;
         };
 
         ApplyTheme(_themeService.Current);
+        ApplyLocalization();
+    }
+
+    private void OnLanguageChanged(AppLanguage _)
+    {
+        Dispatcher.BeginInvoke(ApplyLocalization);
+    }
+
+    private void ApplyLocalization()
+    {
+        TaskbarPlayButton.ToolTip = LocalizationService.PlayPause;
+        TaskbarTitleText.Text = _state.HasSession
+            ? (string.IsNullOrWhiteSpace(_state.Title) ? LocalizationService.NowPlaying : _state.Title)
+            : LocalizationService.NoMediaPlaying;
     }
 
     private void OnThemeChanged(ThemePalette palette)
@@ -305,8 +321,8 @@ public partial class MainWindow : Window
         _state = incoming;
 
         TaskbarTitleText.Text = _state.HasSession
-            ? (string.IsNullOrWhiteSpace(_state.Title) ? "Now Playing" : _state.Title)
-            : "No media playing";
+            ? (string.IsNullOrWhiteSpace(_state.Title) ? LocalizationService.NowPlaying : _state.Title)
+            : LocalizationService.NoMediaPlaying;
 
         TaskbarArtistText.Text = _state.HasSession
             ? (!string.IsNullOrWhiteSpace(_state.Artist)

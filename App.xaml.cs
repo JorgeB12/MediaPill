@@ -13,6 +13,12 @@ public partial class App : System.Windows.Application
     private Mutex? _singleInstanceMutex;
     private bool _ownsMutex;
     private Forms.NotifyIcon? _trayIcon;
+    private Forms.ToolStripMenuItem? _showHideItem;
+    private Forms.ToolStripMenuItem? _startupItem;
+    private Forms.ToolStripMenuItem? _languageMenu;
+    private Forms.ToolStripMenuItem? _langEnglishItem;
+    private Forms.ToolStripMenuItem? _langSpanishItem;
+    private Forms.ToolStripMenuItem? _exitItem;
     private Icon? _appIcon;
     private MainWindow? _mainWindow;
     private FlyoutWindow? _flyoutWindow;
@@ -52,24 +58,44 @@ public partial class App : System.Windows.Application
         _appIcon = LoadAppIcon();
 
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("Show / Hide", null, (_, _) => ToggleWindowVisibility());
 
-        var startupItem = new Forms.ToolStripMenuItem("Start with Windows")
+        _showHideItem = new Forms.ToolStripMenuItem(LocalizationService.ShowHide);
+        _showHideItem.Click += (_, _) => ToggleWindowVisibility();
+        menu.Items.Add(_showHideItem);
+
+        _startupItem = new Forms.ToolStripMenuItem(LocalizationService.StartWithWindows)
         {
             CheckOnClick = true,
             Checked = StartupService.IsEnabled()
         };
-        startupItem.Click += (_, _) =>
+        _startupItem.Click += (_, _) =>
         {
-            if (!StartupService.SetEnabled(startupItem.Checked))
+            if (!StartupService.SetEnabled(_startupItem.Checked))
             {
-                startupItem.Checked = StartupService.IsEnabled();
+                _startupItem.Checked = StartupService.IsEnabled();
             }
         };
-        menu.Items.Add(startupItem);
+        menu.Items.Add(_startupItem);
+
+        _languageMenu = new Forms.ToolStripMenuItem(LocalizationService.Language);
+        _langEnglishItem = new Forms.ToolStripMenuItem("English");
+        _langEnglishItem.Click += (_, _) => LocalizationService.SetLanguage(AppLanguage.English);
+
+        _langSpanishItem = new Forms.ToolStripMenuItem("Español");
+        _langSpanishItem.Click += (_, _) => LocalizationService.SetLanguage(AppLanguage.Spanish);
+
+        _languageMenu.DropDownItems.Add(_langEnglishItem);
+        _languageMenu.DropDownItems.Add(_langSpanishItem);
+        menu.Items.Add(_languageMenu);
 
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("Exit", null, (_, _) => Shutdown());
+
+        _exitItem = new Forms.ToolStripMenuItem(LocalizationService.Exit);
+        _exitItem.Click += (_, _) => Shutdown();
+        menu.Items.Add(_exitItem);
+
+        UpdateTrayLocalization();
+        LocalizationService.LanguageChanged += OnLanguageChanged;
 
         _trayIcon = new Forms.NotifyIcon
         {
@@ -86,6 +112,23 @@ public partial class App : System.Windows.Application
                 ToggleWindowVisibility();
             }
         };
+    }
+
+    private void OnLanguageChanged(AppLanguage _)
+    {
+        Dispatcher.BeginInvoke(UpdateTrayLocalization);
+    }
+
+    private void UpdateTrayLocalization()
+    {
+        if (_showHideItem is not null) _showHideItem.Text = LocalizationService.ShowHide;
+        if (_startupItem is not null) _startupItem.Text = LocalizationService.StartWithWindows;
+        if (_languageMenu is not null) _languageMenu.Text = LocalizationService.Language;
+        if (_exitItem is not null) _exitItem.Text = LocalizationService.Exit;
+
+        bool isSpanish = LocalizationService.CurrentLanguage == AppLanguage.Spanish;
+        if (_langEnglishItem is not null) _langEnglishItem.Checked = !isSpanish;
+        if (_langSpanishItem is not null) _langSpanishItem.Checked = isSpanish;
     }
 
     private void ToggleWindowVisibility()
@@ -123,6 +166,8 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        LocalizationService.LanguageChanged -= OnLanguageChanged;
+
         if (_trayIcon is not null)
         {
             _trayIcon.Visible = false;

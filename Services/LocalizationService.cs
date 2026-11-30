@@ -1,0 +1,85 @@
+using System.Globalization;
+using Microsoft.Win32;
+
+namespace MediaPill.Services;
+
+public enum AppLanguage
+{
+    English,
+    Spanish
+}
+
+public static class LocalizationService
+{
+    private const string SettingsKeyPath = @"Software\MediaPill";
+    private const string LanguageValueName = "Language";
+
+    private static AppLanguage _currentLanguage = LoadInitialLanguage();
+
+    public static AppLanguage CurrentLanguage => _currentLanguage;
+
+    public static event Action<AppLanguage>? LanguageChanged;
+
+    private static AppLanguage LoadInitialLanguage()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(SettingsKeyPath, writable: false);
+            var saved = key?.GetValue(LanguageValueName) as string;
+            if (string.Equals(saved, "es", StringComparison.OrdinalIgnoreCase))
+            {
+                return AppLanguage.Spanish;
+            }
+            if (string.Equals(saved, "en", StringComparison.OrdinalIgnoreCase))
+            {
+                return AppLanguage.English;
+            }
+        }
+        catch
+        {
+            // Fall back to system UI language below
+        }
+
+        return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName
+            .Equals("es", StringComparison.OrdinalIgnoreCase)
+            ? AppLanguage.Spanish
+            : AppLanguage.English;
+    }
+
+    public static void SetLanguage(AppLanguage language)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(SettingsKeyPath, writable: true);
+            key?.SetValue(LanguageValueName, language == AppLanguage.Spanish ? "es" : "en", RegistryValueKind.String);
+        }
+        catch
+        {
+            // Continue applying in-memory even if registry write fails
+        }
+
+        if (_currentLanguage == language) return;
+
+        _currentLanguage = language;
+        LanguageChanged?.Invoke(_currentLanguage);
+    }
+
+    private static bool IsSpanish => _currentLanguage == AppLanguage.Spanish;
+
+    public static string ShowHide => IsSpanish ? "Mostrar / Ocultar" : "Show / Hide";
+    public static string StartWithWindows => IsSpanish ? "Iniciar con Windows" : "Start with Windows";
+    public static string Language => IsSpanish ? "Idioma" : "Language";
+    public static string Exit => IsSpanish ? "Salir" : "Exit";
+
+    public static string NoMediaPlaying => IsSpanish ? "Sin reproducción" : "No media playing";
+    public static string NowPlaying => IsSpanish ? "Reproduciendo" : "Now Playing";
+
+    public static string PlayPause => IsSpanish ? "Reproducir / Pausar" : "Play / Pause";
+    public static string Previous => IsSpanish ? "Anterior" : "Previous";
+    public static string Next => IsSpanish ? "Siguiente" : "Next";
+    public static string PreviousSession => IsSpanish ? "Sesión anterior" : "Previous session";
+    public static string NextSession => IsSpanish ? "Siguiente sesión" : "Next session";
+
+    public static string SwitchToApp(string appName) =>
+        IsSpanish ? $"Ir a {appName}" : $"Switch to {appName}";
+}
