@@ -18,6 +18,9 @@ public sealed class MediaService : IDisposable
     private string? _attachedSessionAppId;
     private string _cachedTrackKey = string.Empty;
     private byte[]? _cachedThumbnail;
+    private string _thumbnailRetryKey = string.Empty;
+    private int _thumbnailRetryCount;
+    private volatile bool _invalidateThumbnailCache;
     private volatile bool _refreshPending;
     private bool _disposed;
 
@@ -74,6 +77,12 @@ public sealed class MediaService : IDisposable
         _ = RefreshAsync();
     }
 
+    private void OnMediaPropertiesChanged(GlobalSystemMediaTransportControlsSession sender, object args)
+    {
+        _invalidateThumbnailCache = true;
+        _ = RefreshAsync();
+    }
+
     private void OnActiveSessionEvent(GlobalSystemMediaTransportControlsSession sender, object args)
     {
         _ = RefreshAsync();
@@ -99,7 +108,7 @@ public sealed class MediaService : IDisposable
         {
             if (_activeSession is not null)
             {
-                _activeSession.MediaPropertiesChanged -= OnActiveSessionEvent;
+                _activeSession.MediaPropertiesChanged -= OnMediaPropertiesChanged;
                 _activeSession.PlaybackInfoChanged -= OnActiveSessionEvent;
                 _activeSession.TimelinePropertiesChanged -= OnActiveSessionEvent;
             }
@@ -113,7 +122,7 @@ public sealed class MediaService : IDisposable
         {
             if (_activeSession is not null)
             {
-                _activeSession.MediaPropertiesChanged += OnActiveSessionEvent;
+                _activeSession.MediaPropertiesChanged += OnMediaPropertiesChanged;
                 _activeSession.PlaybackInfoChanged += OnActiveSessionEvent;
                 _activeSession.TimelinePropertiesChanged += OnActiveSessionEvent;
             }
@@ -338,14 +347,30 @@ public sealed class MediaService : IDisposable
                     var state = await ReadSessionStateAsync(session, index, count);
                     PublishIfChanged(state);
 
-                    // Apple Music a veces registra la sesión GSMTC unos ms antes de poblar título/carátula
-                    if (isNewSession && string.IsNullOrWhiteSpace(state.Title))
+                    // Apple Music a veces publica título/artista unos ms antes de terminar de cargar la carátula
+                    string currentKey = $"{state.SourceAppId}\x1f{state.Title}\x1f{state.Artist}\x1f{state.Album}";
+                    if (state.ThumbnailBytes is not null)
                     {
-                        _ = Task.Run(async () =>
+                        _thumbnailRetryKey = currentKey;
+                        _thumbnailRetryCount = 0;
+                    }
+                    else if (isNewSession && string.IsNullOrWhiteSpace(state.Title))
+                    {
+                        ScheduleOneShotRefresh(500);
+                    }
+                    else
+                    {
+                        if (_thumbnailRetryKey != currentKey)
                         {
-                            await Task.Delay(500);
-                            await RefreshAsync();
-                        });
+                            _thumbnailRetryKey = currentKey;
+                            _thumbnailRetryCount = 0;
+                        }
+
+                        if (_thumbnailRetryCount < 3)
+                        {
+                            _thumbnailRetryCount++;
+                            ScheduleOneShotRefresh(_thumbnailRetryCount * 600, invalidateThumbCache: true);
+                        }
                     }
                 }
             } while (_refreshPending && !_disposed);
@@ -358,6 +383,22 @@ public sealed class MediaService : IDisposable
         {
             _refreshLock.Release();
         }
+    }
+
+    private void ScheduleOneShotRefresh(int delayMs, bool invalidateThumbCache = false)
+    {
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(delayMs);
+            if (!_disposed)
+            {
+                if (invalidateThumbCache)
+                {
+                    _invalidateThumbnailCache = true;
+                }
+                await RefreshAsync();
+            }
+        });
     }
 
     private static string SafeGetAppId(GlobalSystemMediaTransportControlsSession session)
@@ -407,16 +448,36 @@ public sealed class MediaService : IDisposable
         catch { }
 
         var trackKey = $"{sourceAppId}\x1f{title}\x1f{artist}\x1f{album}";
+        bool trackKeyChanged = trackKey != _cachedTrackKey;
+        bool mustReloadThumb = _invalidateThumbnailCache || trackKeyChanged || _cachedThumbnail is null;
+        _invalidateThumbnailCache = false;
+
         byte[]? thumbBytes;
-        if (trackKey == _cachedTrackKey && _cachedThumbnail is not null)
+        if (!mustReloadThumb)
         {
             thumbBytes = _cachedThumbnail;
         }
         else
         {
-            thumbBytes = await ReadThumbnailBytesAsync(thumbRef);
+            var previousThumb = _cachedThumbnail;
+            var fetched = await ReadThumbnailBytesAsync(thumbRef);
+
+            bool sameBytesAsPrevious =
+                fetched is not null &&
+                previousThumb is not null &&
+                fetched.AsSpan().SequenceEqual(previousThumb);
+
+            // Reutilizar referencia si los bytes son idénticos para evitar re-decodificar BitmapImage
+            thumbBytes = sameBytesAsPrevious ? previousThumb : fetched;
             _cachedTrackKey = trackKey;
             _cachedThumbnail = thumbBytes;
+
+            // Si cambió la canción pero Apple Music devolvió todavía la carátula de la canción anterior,
+            // programar un único refresco diferido invalidando caché para recoger la carátula real
+            if (trackKeyChanged && sameBytesAsPrevious)
+            {
+                ScheduleOneShotRefresh(700, invalidateThumbCache: true);
+            }
         }
 
         bool isPlaying = false;

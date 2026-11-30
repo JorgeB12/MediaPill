@@ -7,10 +7,11 @@ A minimalist, native **Windows 11 Fluent** media widget embedded directly on the
 [![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white)](https://www.microsoft.com/windows/windows-11)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](https://opensource.org/licenses/MIT)
 
-<!--
-Replace this placeholder once you add your screenshot or GIF to `assets/demo.gif`:
-![MediaPill Demo](assets/demo.gif)
--->
+## Preview
+
+| Taskbar Widget (Compact) | Fluent Acrylic Flyout (Click to Open) |
+| :---: | :---: |
+| ![MediaPill Taskbar Widget](Assets/demo-taskbar.png) | ![MediaPill Acrylic Flyout](Assets/demo-flyout.png) |
 
 ---
 
