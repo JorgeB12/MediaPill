@@ -56,8 +56,8 @@ Replace this placeholder once you add your screenshot or GIF to `assets/demo.gif
 
 Download the latest release from **[GitHub Releases](https://github.com/JorgeB12/MediaPill/releases)**:
 
-* **`MediaPill-win-x64-portable.zip` (Recommended / lightweight):** Small single-file executable; requires the [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0).
-* **`MediaPill-win-x64-standalone.zip` (Self-contained):** Bundles the .NET 8 runtime inside a single `.exe`; runs out of the box with no extra installs.
+* **`MediaPill-win-x64-standalone.zip` (Recommended — no .NET required):** Bundles the .NET 8 runtime inside a single `MediaPill.exe`; extract and run immediately on any Windows 11 PC with no extra installs.
+* **`MediaPill-win-x64-portable.zip` (Lightweight):** Smaller single-file executable for PCs that already have the [.NET 8 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/8.0) installed.
 
 1. Extract the `.zip` anywhere you like and run `MediaPill.exe`.
 2. *(Optional)* Right-click the **MediaPill** icon in the System Tray and enable **Start with Windows**.
