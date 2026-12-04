@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices.WindowsRuntime;
 using MediaPill.Helpers;
 using MediaPill.Models;
+using Windows.Media;
 using Windows.Media.Control;
 using Windows.Storage.Streams;
 
@@ -359,6 +360,11 @@ public sealed class MediaService : IDisposable
             {
                 title = props.Title ?? string.Empty;
                 artist = props.Artist ?? string.Empty;
+                if (string.IsNullOrWhiteSpace(artist))
+                {
+                    // Some players (e.g. Spotify on certain tracks) only fill AlbumArtist
+                    artist = props.AlbumArtist ?? string.Empty;
+                }
                 album = props.AlbumTitle ?? string.Empty;
                 thumbRef = props.Thumbnail;
             }
@@ -400,6 +406,10 @@ public sealed class MediaService : IDisposable
 
         bool isPlaying = false;
         bool canSeek = false;
+        bool canShuffle = false;
+        bool isShuffleActive = false;
+        bool canRepeat = false;
+        var repeat = RepeatMode.None;
         try
         {
             var playbackInfo = session.GetPlaybackInfo();
@@ -407,8 +417,20 @@ public sealed class MediaService : IDisposable
             {
                 isPlaying = playbackInfo.PlaybackStatus ==
                             GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-                bool controlsAllowSeek = playbackInfo.Controls?.IsPlaybackPositionEnabled ?? false;
+                var controls = playbackInfo.Controls;
+                bool controlsAllowSeek = controls?.IsPlaybackPositionEnabled ?? false;
                 canSeek = controlsAllowSeek && !KnownApps.IsAppleMusic(sourceAppId);
+
+                // Only offer shuffle/repeat when the app both allows changing them and reports their state
+                canShuffle = (controls?.IsShuffleEnabled ?? false) && playbackInfo.IsShuffleActive.HasValue;
+                isShuffleActive = playbackInfo.IsShuffleActive ?? false;
+                canRepeat = (controls?.IsRepeatEnabled ?? false) && playbackInfo.AutoRepeatMode.HasValue;
+                repeat = playbackInfo.AutoRepeatMode switch
+                {
+                    MediaPlaybackAutoRepeatMode.Track => RepeatMode.Track,
+                    MediaPlaybackAutoRepeatMode.List => RepeatMode.List,
+                    _ => RepeatMode.None
+                };
             }
         }
         catch { }
@@ -456,7 +478,11 @@ public sealed class MediaService : IDisposable
             TimelineLastUpdated: timelineUpdated,
             LastUpdated: now,
             SessionIndex: sessionIndex,
-            SessionCount: sessionCount);
+            SessionCount: sessionCount,
+            CanShuffle: canShuffle,
+            IsShuffleActive: isShuffleActive,
+            CanRepeat: canRepeat,
+            Repeat: repeat);
     }
 
     private static async Task<byte[]?> ReadThumbnailBytesAsync(IRandomAccessStreamReference? thumbRef)
@@ -495,6 +521,10 @@ public sealed class MediaService : IDisposable
             prev.CanSeek != next.CanSeek ||
             prev.SessionIndex != next.SessionIndex ||
             prev.SessionCount != next.SessionCount ||
+            prev.CanShuffle != next.CanShuffle ||
+            prev.IsShuffleActive != next.IsShuffleActive ||
+            prev.CanRepeat != next.CanRepeat ||
+            prev.Repeat != next.Repeat ||
             Math.Abs(prev.DurationMs - next.DurationMs) >= 100 ||
             Math.Abs(prev.PositionMs - next.PositionMs) >= 500 ||
             !ReferenceEquals(prev.ThumbnailBytes, next.ThumbnailBytes);
@@ -601,6 +631,52 @@ public sealed class MediaService : IDisposable
         catch (Exception ex)
         {
             Log.Warn("Seek command failed", ex);
+        }
+    }
+
+    public async Task ToggleShuffleAsync()
+    {
+        if (!CurrentState.CanShuffle) return;
+
+        try
+        {
+            var session = GetCommandSession();
+            if (session is null) return;
+
+            await session.TryChangeShuffleActiveAsync(!CurrentState.IsShuffleActive);
+            await Task.Delay(120);
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Shuffle command failed", ex);
+        }
+    }
+
+    /// <summary>Cycles repeat: off → all → one → off (same order as most players).</summary>
+    public async Task CycleRepeatAsync()
+    {
+        if (!CurrentState.CanRepeat) return;
+
+        var next = CurrentState.Repeat switch
+        {
+            RepeatMode.None => MediaPlaybackAutoRepeatMode.List,
+            RepeatMode.List => MediaPlaybackAutoRepeatMode.Track,
+            _ => MediaPlaybackAutoRepeatMode.None
+        };
+
+        try
+        {
+            var session = GetCommandSession();
+            if (session is null) return;
+
+            await session.TryChangeAutoRepeatModeAsync(next);
+            await Task.Delay(120);
+            await RefreshAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Repeat command failed", ex);
         }
     }
 

@@ -31,6 +31,7 @@ A minimalist, native **Windows 11 Fluent** media widget embedded directly on the
 ### Multi-Session GSMTC & Playback
 * **Apple Music Priority:** Uses `GetSessions()` and `SessionsChanged` so browser tabs don't hijack the widget while Apple Music is playing, with a discreet `< 1/2 >` session switcher inside the flyout when multiple sessions are active.
 * **Fluid Progress & Conditional Seeking:** 100 ms interpolation with `LastUpdatedTime` compensation; read-only for Apple Music and interactive click/drag scrubbing for apps that support `IsPlaybackPositionEnabled` (Spotify, browsers).
+* **Shuffle & Repeat:** Shuffle and repeat (off → all → one) buttons appear in the flyout for apps that expose them through GSMTC (e.g. Spotify), highlighted with the accent color when active.
 * **Reliable Previous Track:** Automatically falls back to `VK_MEDIA_PREV_TRACK` when Apple Music reports `IsPreviousEnabled = False`.
 
 ### Efficiency & System Tray

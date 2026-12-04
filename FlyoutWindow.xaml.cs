@@ -87,6 +87,8 @@ public partial class FlyoutWindow : Window
         FlyoutPrevButton.ToolTip = LocalizationService.Previous;
         FlyoutPlayButton.ToolTip = LocalizationService.PlayPause;
         FlyoutNextButton.ToolTip = LocalizationService.Next;
+        FlyoutShuffleButton.ToolTip = LocalizationService.Shuffle;
+        UpdateShuffleRepeat();
 
         if (_state.HasSession)
         {
@@ -230,8 +232,31 @@ public partial class FlyoutWindow : Window
         FlyoutPlayIcon.Visibility = _state.IsPlaying ? Visibility.Collapsed : Visibility.Visible;
         FlyoutPauseIcon.Visibility = _state.IsPlaying ? Visibility.Visible : Visibility.Collapsed;
 
+        UpdateShuffleRepeat();
         UpdateProgressVisuals();
         SyncTimerState();
+    }
+
+    private void UpdateShuffleRepeat()
+    {
+        // Hidden (not Collapsed) keeps prev / play / next centered when the app doesn't support them
+        FlyoutShuffleButton.Visibility = _state.CanShuffle ? Visibility.Visible : Visibility.Hidden;
+        FlyoutRepeatButton.Visibility = _state.CanRepeat ? Visibility.Visible : Visibility.Hidden;
+
+        FlyoutShuffleButton.SetResourceReference(ForegroundProperty,
+            _state.IsShuffleActive ? "AccentBrush" : "TextSecondaryBrush");
+
+        bool repeatOn = _state.Repeat != Models.RepeatMode.None;
+        FlyoutRepeatButton.SetResourceReference(ForegroundProperty,
+            repeatOn ? "AccentBrush" : "TextSecondaryBrush");
+        RepeatOneIcon.Visibility = _state.Repeat == Models.RepeatMode.Track ? Visibility.Visible : Visibility.Collapsed;
+        RepeatAllIcon.Visibility = _state.Repeat == Models.RepeatMode.Track ? Visibility.Collapsed : Visibility.Visible;
+        FlyoutRepeatButton.ToolTip = _state.Repeat switch
+        {
+            Models.RepeatMode.Track => LocalizationService.RepeatOne,
+            Models.RepeatMode.List => LocalizationService.RepeatAll,
+            _ => LocalizationService.RepeatOff
+        };
     }
 
     private static double ComputeInstantPositionMs(MediaState state) =>
@@ -414,6 +439,18 @@ public partial class FlyoutWindow : Window
     {
         if (!_state.HasSession) return;
         await _mediaService.NextAsync();
+    }
+
+    private async void ShuffleButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_state.HasSession) return;
+        await _mediaService.ToggleShuffleAsync();
+    }
+
+    private async void RepeatButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_state.HasSession) return;
+        await _mediaService.CycleRepeatAsync();
     }
 
     private async void PrevButton_Click(object sender, RoutedEventArgs e)

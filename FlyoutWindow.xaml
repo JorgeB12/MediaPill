@@ -244,6 +244,20 @@
                         Orientation="Horizontal"
                         HorizontalAlignment="Center"
                         Margin="0,2,0,0">
+                <Button x:Name="FlyoutShuffleButton"
+                        Style="{StaticResource FluentIconButtonStyle}"
+                        Foreground="{DynamicResource TextSecondaryBrush}"
+                        ToolTip="Shuffle"
+                        Click="ShuffleButton_Click"
+                        Visibility="Hidden"
+                        Margin="0,0,12,0">
+                    <Path Data="M14.83,13.41L13.42,14.82L16.55,17.95L14.5,20H20V14.5L17.96,16.54L14.83,13.41M14.5,4L16.54,6.04L4,18.59L5.41,20L17.96,7.46L20,9.5V4M10.59,9.17L5.41,4L4,5.41L9.17,10.58L10.59,9.17Z"
+                          Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                          Width="13"
+                          Height="13"
+                          Stretch="Uniform"/>
+                </Button>
+
                 <Button x:Name="FlyoutPrevButton"
                         Style="{StaticResource FluentIconButtonStyle}"
                         ToolTip="Previous"
@@ -286,12 +300,36 @@
                 <Button x:Name="FlyoutNextButton"
                         Style="{StaticResource FluentIconButtonStyle}"
                         ToolTip="Next"
-                        Click="NextButton_Click">
+                        Click="NextButton_Click"
+                        Margin="0,0,12,0">
                     <Path Data="M16,18H18V6H16M6,18L14.5,12L6,6V18Z"
                           Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
                           Width="13"
                           Height="13"
                           Stretch="Uniform"/>
+                </Button>
+
+                <Button x:Name="FlyoutRepeatButton"
+                        Style="{StaticResource FluentIconButtonStyle}"
+                        Foreground="{DynamicResource TextSecondaryBrush}"
+                        ToolTip="Repeat"
+                        Click="RepeatButton_Click"
+                        Visibility="Hidden">
+                    <Grid>
+                        <Path x:Name="RepeatAllIcon"
+                              Data="M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              Width="13"
+                              Height="13"
+                              Stretch="Uniform"/>
+                        <Path x:Name="RepeatOneIcon"
+                              Data="M13,15V9H12L10,10V11H11.5V15M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z"
+                              Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                              Width="13"
+                              Height="13"
+                              Stretch="Uniform"
+                              Visibility="Collapsed"/>
+                    </Grid>
                 </Button>
             </StackPanel>
         </Grid>

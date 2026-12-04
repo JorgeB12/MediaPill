@@ -1,5 +1,12 @@
 namespace MediaPill.Models;
 
+public enum RepeatMode
+{
+    None,
+    Track,
+    List
+}
+
 public sealed record MediaState(
     bool HasSession,
     string SourceAppId,
@@ -16,7 +23,11 @@ public sealed record MediaState(
     DateTimeOffset TimelineLastUpdated,
     DateTimeOffset LastUpdated,
     int SessionIndex,
-    int SessionCount)
+    int SessionCount,
+    bool CanShuffle = false,
+    bool IsShuffleActive = false,
+    bool CanRepeat = false,
+    RepeatMode Repeat = RepeatMode.None)
 {
     public static MediaState Empty => new(
         HasSession: false,

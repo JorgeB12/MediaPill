@@ -81,6 +81,11 @@ public static class LocalizationService
     public static string PreviousSession => IsSpanish ? "Sesión anterior" : "Previous session";
     public static string NextSession => IsSpanish ? "Siguiente sesión" : "Next session";
 
+    public static string Shuffle => IsSpanish ? "Aleatorio" : "Shuffle";
+    public static string RepeatOff => IsSpanish ? "Repetir: no" : "Repeat: off";
+    public static string RepeatAll => IsSpanish ? "Repetir: todo" : "Repeat: all";
+    public static string RepeatOne => IsSpanish ? "Repetir: una" : "Repeat: one";
+
     public static string VolumeLevel(int percent) =>
         IsSpanish ? $"Volumen {percent}%" : $"Volume {percent}%";
 
