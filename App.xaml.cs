@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Threading;
 using System.Windows;
+using MediaPill.Helpers;
 using MediaPill.Services;
 using Forms = System.Windows.Forms;
 
@@ -13,12 +14,15 @@ public partial class App : System.Windows.Application
     private Mutex? _singleInstanceMutex;
     private bool _ownsMutex;
     private Forms.NotifyIcon? _trayIcon;
+    private readonly TrayMenuRenderer _trayRenderer = new();
+    private readonly Dictionary<Forms.ToolStripItem, char> _trayGlyphs = new();
+    private Forms.ToolStripMenuItem? _headerItem;
+    private Forms.ToolStripMenuItem? _nowPlayingItem;
     private Forms.ToolStripMenuItem? _showHideItem;
     private Forms.ToolStripMenuItem? _startupItem;
     private Forms.ToolStripMenuItem? _languageMenu;
     private Forms.ToolStripMenuItem? _langEnglishItem;
     private Forms.ToolStripMenuItem? _langSpanishItem;
-    private Forms.ToolStripMenuItem? _openLogsItem;
     private Forms.ToolStripMenuItem? _artworkAccentItem;
     private Forms.ToolStripMenuItem? _marqueeItem;
     private Forms.ToolStripMenuItem? _allTaskbarsItem;
@@ -200,16 +204,55 @@ public partial class App : System.Windows.Application
     {
         _appIcon = LoadAppIcon();
 
-        var menu = new Forms.ContextMenuStrip();
+        using (var screen = Graphics.FromHwnd(IntPtr.Zero))
+        {
+            _trayRenderer.Scale = screen.DpiX / 96f;
+        }
 
-        _showHideItem = new Forms.ToolStripMenuItem(LocalizationService.ShowHide);
-        _showHideItem.Click += (_, _) => ToggleWindowVisibility();
+        float scale = _trayRenderer.Scale;
+        int iconPx = (int)Math.Round(16 * scale);
+        var itemPadding = new Forms.Padding(0, (int)(5 * scale), 0, (int)(5 * scale));
+
+        var menu = new Forms.ContextMenuStrip
+        {
+            Renderer = _trayRenderer,
+            Font = new Font("Segoe UI", 10f),
+            ImageScalingSize = new System.Drawing.Size(iconPx, iconPx),
+            ShowCheckMargin = false,
+            ShowImageMargin = true,
+            Padding = new Forms.Padding(0, (int)(4 * scale), 0, (int)(4 * scale))
+        };
+
+        Forms.ToolStripMenuItem Item(string text, char glyph, EventHandler? onClick = null)
+        {
+            var item = new Forms.ToolStripMenuItem(text) { Padding = itemPadding };
+            if (glyph != '\0') _trayGlyphs[item] = glyph;
+            if (onClick is not null) item.Click += onClick;
+            return item;
+        }
+
+        _headerItem = new Forms.ToolStripMenuItem("MediaPill")
+        {
+            Tag = TrayMenuRenderer.LabelTag,
+            Padding = itemPadding,
+            Image = new Icon(_appIcon, iconPx, iconPx).ToBitmap()
+        };
+        menu.Items.Add(_headerItem);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+
+        _nowPlayingItem = Item(string.Empty, '\uE8D6');
+        _nowPlayingItem.Enabled = false;
+        menu.Items.Add(_nowPlayingItem);
+
+        _showHideItem = Item(LocalizationService.ShowHide, '\uE890', (_, _) => ToggleWindowVisibility());
         menu.Items.Add(_showHideItem);
+        menu.Items.Add(new Forms.ToolStripSeparator());
 
         _startupItem = new Forms.ToolStripMenuItem(LocalizationService.StartWithWindows)
         {
             CheckOnClick = true,
-            Checked = StartupService.IsEnabled()
+            Checked = StartupService.IsEnabled(),
+            Padding = itemPadding
         };
         _startupItem.Click += (_, _) =>
         {
@@ -220,45 +263,40 @@ public partial class App : System.Windows.Application
         };
         menu.Items.Add(_startupItem);
 
-        _languageMenu = new Forms.ToolStripMenuItem(LocalizationService.Language);
-        _langEnglishItem = new Forms.ToolStripMenuItem("English");
-        _langEnglishItem.Click += (_, _) => LocalizationService.SetLanguage(AppLanguage.English);
-
-        _langSpanishItem = new Forms.ToolStripMenuItem("Español");
-        _langSpanishItem.Click += (_, _) => LocalizationService.SetLanguage(AppLanguage.Spanish);
-
-        _languageMenu.DropDownItems.Add(_langEnglishItem);
-        _languageMenu.DropDownItems.Add(_langSpanishItem);
-        menu.Items.Add(_languageMenu);
-
-        menu.Items.Add(new Forms.ToolStripSeparator());
-
-        _artworkAccentItem = SettingToggle(s => s.ArtworkAccent, (s, on) => s with { ArtworkAccent = on });
-        _marqueeItem = SettingToggle(s => s.TitleMarquee, (s, on) => s with { TitleMarquee = on });
-        _allTaskbarsItem = SettingToggle(s => s.ShowOnAllTaskbars, (s, on) => s with { ShowOnAllTaskbars = on });
-        _updatesItem = SettingToggle(s => s.CheckForUpdates, (s, on) => s with { CheckForUpdates = on });
+        _artworkAccentItem = SettingToggle(s => s.ArtworkAccent, (s, on) => s with { ArtworkAccent = on }, itemPadding);
+        _marqueeItem = SettingToggle(s => s.TitleMarquee, (s, on) => s with { TitleMarquee = on }, itemPadding);
+        _allTaskbarsItem = SettingToggle(s => s.ShowOnAllTaskbars, (s, on) => s with { ShowOnAllTaskbars = on }, itemPadding);
+        _updatesItem = SettingToggle(s => s.CheckForUpdates, (s, on) => s with { CheckForUpdates = on }, itemPadding);
         menu.Items.Add(_artworkAccentItem);
         menu.Items.Add(_marqueeItem);
         menu.Items.Add(_allTaskbarsItem);
         menu.Items.Add(_updatesItem);
 
+        _languageMenu = Item(LocalizationService.Language, '\uE774');
+        _langEnglishItem = new Forms.ToolStripMenuItem("English") { Padding = itemPadding };
+        _langEnglishItem.Click += (_, _) => LocalizationService.SetLanguage(AppLanguage.English);
+        _langSpanishItem = new Forms.ToolStripMenuItem("Español") { Padding = itemPadding };
+        _langSpanishItem.Click += (_, _) => LocalizationService.SetLanguage(AppLanguage.Spanish);
+        _languageMenu.DropDownItems.Add(_langEnglishItem);
+        _languageMenu.DropDownItems.Add(_langSpanishItem);
+        _languageMenu.DropDown.Renderer = _trayRenderer;
+        _languageMenu.DropDown.Font = menu.Font;
+        _languageMenu.DropDown.Padding = menu.Padding;
+        _languageMenu.DropDown.Opened += (_, _) => RoundCorners(_languageMenu.DropDown.Handle);
+        menu.Items.Add(_languageMenu);
         menu.Items.Add(new Forms.ToolStripSeparator());
 
-        _openLogsItem = new Forms.ToolStripMenuItem(LocalizationService.OpenLogs);
-        _openLogsItem.Click += (_, _) => Log.OpenLogFolder();
-        menu.Items.Add(_openLogsItem);
-
-        menu.Items.Add(new Forms.ToolStripSeparator());
-
-        _exitItem = new Forms.ToolStripMenuItem(LocalizationService.Exit);
-        _exitItem.Click += (_, _) => Shutdown();
+        _exitItem = Item(LocalizationService.Exit, '\uE7E8', (_, _) => Shutdown());
         menu.Items.Add(_exitItem);
 
-        // Start with Windows can be changed outside the app (Task Manager); re-read it on open
         menu.Opening += (_, _) =>
         {
+            // Start with Windows can be changed outside the app (Task Manager); re-read it on open
             if (_startupItem is not null) _startupItem.Checked = StartupService.IsEnabled();
+            UpdateNowPlayingItem();
+            RefreshTrayVisuals();
         };
+        menu.Opened += (_, _) => RoundCorners(menu.Handle);
 
         UpdateTrayLocalization();
         LocalizationService.LanguageChanged += OnLanguageChanged;
@@ -284,14 +322,61 @@ public partial class App : System.Windows.Application
         };
     }
 
+    /// <summary>Re-renders icons and checkboxes for the current Windows theme and setting states.</summary>
+    private void RefreshTrayVisuals()
+    {
+        _trayRenderer.IsLight = _themeService?.Current.IsLightTheme ?? false;
+        int iconPx = (int)Math.Round(16 * _trayRenderer.Scale);
+
+        foreach (var (item, glyph) in _trayGlyphs)
+        {
+            var color = item.Enabled ? (System.Drawing.Color?)null : _trayRenderer.Muted;
+            ReplaceImage(item, _trayRenderer.Icon(glyph, iconPx, color));
+        }
+
+        foreach (var toggle in new[] { _startupItem, _artworkAccentItem, _marqueeItem, _allTaskbarsItem, _updatesItem })
+        {
+            if (toggle is not null) ReplaceImage(toggle, _trayRenderer.Checkbox(toggle.Checked, iconPx));
+        }
+    }
+
+    private static void ReplaceImage(Forms.ToolStripItem item, Image image)
+    {
+        var old = item.Image;
+        item.Image = image;
+        old?.Dispose();
+    }
+
+    private void UpdateNowPlayingItem()
+    {
+        if (_nowPlayingItem is null) return;
+
+        var state = _mediaService?.CurrentState;
+        string text = state is { HasSession: true }
+            ? LocalizationService.TrackBy(
+                string.IsNullOrWhiteSpace(state.Title) ? LocalizationService.NowPlaying : state.Title,
+                state.Artist)
+            : LocalizationService.NoMediaPlaying;
+
+        const int maxLength = 42;
+        _nowPlayingItem.Text = text.Length > maxLength ? text[..(maxLength - 1)].TrimEnd() + "…" : text;
+    }
+
+    private static void RoundCorners(IntPtr hwnd)
+    {
+        int round = 2; // DWMWCP_ROUND
+        NativeMethods.DwmSetWindowAttribute(hwnd, NativeMethods.DwmwaWindowCornerPreference, ref round, sizeof(int));
+    }
+
     /// <summary>A checkable tray item bound to one boolean setting.</summary>
     private static Forms.ToolStripMenuItem SettingToggle(
-        Func<AppSettings, bool> read, Func<AppSettings, bool, AppSettings> write)
+        Func<AppSettings, bool> read, Func<AppSettings, bool, AppSettings> write, Forms.Padding padding)
     {
         var item = new Forms.ToolStripMenuItem
         {
             CheckOnClick = true,
-            Checked = read(SettingsService.Current)
+            Checked = read(SettingsService.Current),
+            Padding = padding
         };
         item.Click += (_, _) => SettingsService.Update(s => write(s, item.Checked));
         return item;
@@ -311,7 +396,6 @@ public partial class App : System.Windows.Application
         if (_marqueeItem is not null) _marqueeItem.Text = LocalizationService.TitleMarquee;
         if (_allTaskbarsItem is not null) _allTaskbarsItem.Text = LocalizationService.ShowOnAllTaskbars;
         if (_updatesItem is not null) _updatesItem.Text = LocalizationService.CheckForUpdates;
-        if (_openLogsItem is not null) _openLogsItem.Text = LocalizationService.OpenLogs;
         if (_exitItem is not null) _exitItem.Text = LocalizationService.Exit;
 
         bool isSpanish = LocalizationService.CurrentLanguage == AppLanguage.Spanish;

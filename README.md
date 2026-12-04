@@ -47,7 +47,7 @@ A minimalist, native **Windows 11 Fluent** media widget embedded directly on the
 * **0% Idle CPU:** All timers stop completely while the flyout is closed or playback is paused; opening the flyout computes the exact position instantaneously via `RawPositionMs + (UtcNow - TimelineLastUpdated)`.
 * **Single-Instance Guard:** Uses a per-session `Mutex` (`Local\MediaPill_SingleInstance_Mutex`) to prevent duplicate windows or tray icons, while still allowing each signed-in Windows user (Fast User Switching) to run their own copy.
 * **Start with Windows:** Built-in toggle in the System Tray menu (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
-* **Diagnostics Log:** Errors are written to `%LocalAppData%\MediaPill\log.txt` (auto-rotated at 512 KB); open it from **System Tray → Open logs**. Unhandled exceptions are logged instead of silently closing the widget.
+* **Diagnostics Log:** Errors are written to `%LocalAppData%\MediaPill\log.txt` (auto-rotated at 512 KB). Unhandled exceptions are logged instead of silently closing the widget.
 * **English & Spanish UI:** Automatically matches your Windows display language on first launch, with instant live switching via **System Tray → Language** (`English` / `Español`).
 
 ---
@@ -63,7 +63,7 @@ A minimalist, native **Windows 11 Fluent** media widget embedded directly on the
 | **Click artwork or title** inside the flyout | Bring the source media application to the foreground |
 | **Win + Alt + M** (or **Win + Alt + P** / **Ctrl + Shift + Alt + M** if taken) | Open / close the flyout from anywhere; the active shortcut is written to the log |
 | **Left click** on System Tray icon | Show / Hide the taskbar widget |
-| **Right click** on System Tray icon | Menu with **Show / Hide**, **Start with Windows**, **Language** (`English` / `Español`), the setting toggles, **Open logs**, and **Exit** |
+| **Right click** on System Tray icon | Menu with **Show / Hide**, **Start with Windows**, **Language** (`English` / `Español`), the setting toggles, and **Exit** |
 
 ---
 

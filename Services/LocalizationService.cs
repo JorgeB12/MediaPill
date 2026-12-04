@@ -78,7 +78,8 @@ public static class LocalizationService
     public static string UpdateAvailableTitle => IsSpanish ? "Actualización disponible" : "Update available";
     public static string UpdateAvailableBody(string version) =>
         IsSpanish ? $"MediaPill {version} está disponible. Haz clic para descargarla." : $"MediaPill {version} is available. Click to download it.";
-    public static string OpenLogs => IsSpanish ? "Abrir registros" : "Open logs";
+    public static string TrackBy(string title, string artist) =>
+        string.IsNullOrWhiteSpace(artist) ? title : (IsSpanish ? $"{title} de {artist}" : $"{title} by {artist}");
     public static string Exit => IsSpanish ? "Salir" : "Exit";
 
     public static string NoMediaPlaying => IsSpanish ? "Sin reproducción" : "No media playing";
