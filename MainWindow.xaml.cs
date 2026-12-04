@@ -16,6 +16,7 @@ public partial class MainWindow : Window
 {
     private const double ActiveTaskbarWidth = 236.0;
     private const double IdleTaskbarWidth = 42.0;
+    private const float VolumeStep = 0.04f;
 
     private static readonly SolidColorBrush TransparentHitBrush =
         new(System.Windows.Media.Color.FromArgb(1, 0, 0, 0));
@@ -24,6 +25,7 @@ public partial class MainWindow : Window
     private readonly ThemeService _themeService;
     private readonly FlyoutWindow _flyoutWindow;
     private readonly DispatcherTimer _skipFlashTimer;
+    private readonly DispatcherTimer _volumeFlashTimer;
     private readonly NativeMethods.WinEventDelegate _winEventCallback;
 
     private HwndSource? _hwndSource;
@@ -67,6 +69,17 @@ public partial class MainWindow : Window
             UpdatePlaybackIcon();
         };
 
+        // One-shot timer: shows "Volume NN%" in the artist line briefly after a wheel scroll
+        _volumeFlashTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(1200)
+        };
+        _volumeFlashTimer.Tick += (_, _) =>
+        {
+            _volumeFlashTimer.Stop();
+            UpdateArtistLine();
+        };
+
         _winEventCallback = OnForegroundChanged;
 
         SourceInitialized += (_, _) =>
@@ -102,6 +115,7 @@ public partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _skipFlashTimer.Stop();
+            _volumeFlashTimer.Stop();
             _hwndSource?.RemoveHook(WndProc);
             if (_foregroundHook != IntPtr.Zero)
             {
@@ -324,11 +338,7 @@ public partial class MainWindow : Window
             ? (string.IsNullOrWhiteSpace(_state.Title) ? LocalizationService.NowPlaying : _state.Title)
             : LocalizationService.NoMediaPlaying;
 
-        TaskbarArtistText.Text = _state.HasSession
-            ? (!string.IsNullOrWhiteSpace(_state.Artist)
-                ? _state.Artist
-                : (!string.IsNullOrWhiteSpace(_state.Album) ? _state.Album : _state.SourceDisplayName))
-            : "MediaPill";
+        UpdateArtistLine();
 
         UpdateThumbnail(_state.HasSession ? _state.ThumbnailBytes : null);
         UpdatePlaybackIcon();
@@ -341,6 +351,39 @@ public partial class MainWindow : Window
         {
             AttachToTaskbarPosition();
         }
+    }
+
+    private void UpdateArtistLine()
+    {
+        if (_volumeFlashTimer.IsEnabled) return;
+
+        TaskbarArtistText.Text = _state.HasSession
+            ? (!string.IsNullOrWhiteSpace(_state.Artist)
+                ? _state.Artist
+                : (!string.IsNullOrWhiteSpace(_state.Album) ? _state.Album : _state.SourceDisplayName))
+            : "MediaPill";
+    }
+
+    private async void TaskbarPill_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!_state.HasSession) return;
+        e.Handled = true;
+
+        int notches = Math.Sign(e.Delta);
+        if (notches == 0) return;
+
+        float? level = await AudioVolumeService.AdjustAsync(_state.SourceAppId, notches * VolumeStep);
+        if (level is null)
+        {
+            // No matching audio session (unknown app, or audio rendered by another process):
+            // fall back to the system volume, which also shows the native Windows volume flyout.
+            NativeMethods.SendMediaKey(notches > 0 ? NativeMethods.VkVolumeUp : NativeMethods.VkVolumeDown);
+            return;
+        }
+
+        _volumeFlashTimer.Stop();
+        TaskbarArtistText.Text = LocalizationService.VolumeLevel((int)Math.Round(level.Value * 100));
+        _volumeFlashTimer.Start();
     }
 
     private void UpdatePlaybackIcon()

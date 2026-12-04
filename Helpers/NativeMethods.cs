@@ -24,6 +24,8 @@ internal static class NativeMethods
     public const byte VkMediaNextTrack = 0xB0;
     public const byte VkMediaPrevTrack = 0xB1;
     public const byte VkMediaPlayPause = 0xB3;
+    public const byte VkVolumeDown = 0xAE;
+    public const byte VkVolumeUp = 0xAF;
     public const uint KeyEventFKeyUp = 0x0002;
 
     // DWM Windows 11 attributes

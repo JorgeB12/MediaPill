@@ -50,6 +50,15 @@ public class KnownAppsTests
     }
 
     [Fact]
+    public void GetAudioProcessNames_includes_helper_processes()
+    {
+        Assert.Equal(
+            new[] { "AppleMusic", "AMPLibraryAgent" },
+            KnownApps.GetAudioProcessNames("AppleInc.AppleMusicWin_nzyj5cx40ttqa!App"));
+        Assert.Equal(new[] { "Spotify" }, KnownApps.GetAudioProcessNames("Spotify.exe"));
+    }
+
+    [Fact]
     public void Is_compares_against_key_case_insensitively()
     {
         Assert.True(KnownApps.Is("Spotify.exe", "SPOTIFY"));

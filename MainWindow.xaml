@@ -68,7 +68,8 @@
             PreviewMouseLeftButtonDown="TaskbarPill_PreviewMouseLeftButtonDown"
             MouseDown="TaskbarPill_MouseDown"
             MouseLeftButtonUp="TaskbarPill_MouseLeftButtonUp"
-            MouseRightButtonUp="TaskbarPill_MouseRightButtonUp">
+            MouseRightButtonUp="TaskbarPill_MouseRightButtonUp"
+            MouseWheel="TaskbarPill_MouseWheel">
 
         <Grid VerticalAlignment="Center">
             <Grid.ColumnDefinitions>

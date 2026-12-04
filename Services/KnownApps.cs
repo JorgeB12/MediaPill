@@ -6,14 +6,21 @@ namespace MediaPill.Services;
 /// </summary>
 public static class KnownApps
 {
-    public sealed record KnownApp(string Key, string DisplayName, string[] MatchTokens, string? ProcessName);
+    /// <param name="ExtraAudioProcesses">Helper processes that also render the app's audio (volume control).</param>
+    public sealed record KnownApp(
+        string Key,
+        string DisplayName,
+        string[] MatchTokens,
+        string? ProcessName,
+        string[]? ExtraAudioProcesses = null);
 
     public const string AppleMusicKey = "applemusic";
 
     // Order matters: first match wins (e.g. "YouTubeMusic" must not be swallowed by a generic browser token).
     public static IReadOnlyList<KnownApp> All { get; } = new KnownApp[]
     {
-        new(AppleMusicKey, "Apple Music", new[] { "AppleInc.AppleMusic", "AppleMusic" }, "AppleMusic"),
+        new(AppleMusicKey, "Apple Music", new[] { "AppleInc.AppleMusic", "AppleMusic" }, "AppleMusic",
+            ExtraAudioProcesses: new[] { "AMPLibraryAgent" }),
         new("spotify", "Spotify", new[] { "Spotify" }, "Spotify"),
         new("youtubemusic", "YouTube Music", new[] { "YouTubeMusic" }, null),
         new("tidal", "TIDAL", new[] { "tidal" }, "TIDAL"),
@@ -86,6 +93,22 @@ public static class KnownApps
         if (!string.IsNullOrWhiteSpace(stripped))
         {
             yield return stripped;
+        }
+    }
+
+    /// <summary>Processes whose Core Audio sessions belong to the app (window process + audio helpers).</summary>
+    public static IEnumerable<string> GetAudioProcessNames(string? appId)
+    {
+        foreach (var name in GetCandidateProcessNames(appId))
+        {
+            yield return name;
+        }
+
+        var extra = Match(appId)?.ExtraAudioProcesses;
+        if (extra is null) yield break;
+        foreach (var name in extra)
+        {
+            yield return name;
         }
     }
 

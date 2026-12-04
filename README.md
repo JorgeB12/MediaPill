@@ -48,6 +48,7 @@ A minimalist, native **Windows 11 Fluent** media widget embedded directly on the
 | --- | --- |
 | **Left click** on taskbar widget | Toggle the Fluent flyout card |
 | **Middle click (wheel)** on taskbar widget | Quick **Play / Pause** without opening the flyout |
+| **Scroll wheel** over taskbar widget | Change the **volume of the playing app** (per-app, like the Volume Mixer; shows `Volume NN%` briefly). Falls back to system volume if the app has no audio session |
 | **Right click** on taskbar widget | Skip to **Next track** (briefly flashes `>|`) |
 | **Click artwork or title** inside the flyout | Bring the source media application to the foreground |
 | **Left click** on System Tray icon | Show / Hide the taskbar widget |

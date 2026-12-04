@@ -81,6 +81,9 @@ public static class LocalizationService
     public static string PreviousSession => IsSpanish ? "Sesión anterior" : "Previous session";
     public static string NextSession => IsSpanish ? "Siguiente sesión" : "Next session";
 
+    public static string VolumeLevel(int percent) =>
+        IsSpanish ? $"Volumen {percent}%" : $"Volume {percent}%";
+
     public static string SwitchToApp(string appName) =>
         IsSpanish ? $"Ir a {appName}" : $"Switch to {appName}";
 }
