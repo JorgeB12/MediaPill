@@ -70,9 +70,11 @@ public static class LocalizationService
     public static string StartWithWindows => IsSpanish ? "Iniciar con Windows" : "Start with Windows";
     public static string Language => IsSpanish ? "Idioma" : "Language";
     /// <summary>Inline translation helper for one-off UI strings.</summary>
-    public static string T(string english, string spanish) => IsSpanish ? spanish : english;
 
-    public static string Settings => IsSpanish ? "Configuración…" : "Settings…";
+    public static string ArtworkAccent => IsSpanish ? "Color de la carátula" : "Color from artwork";
+    public static string TitleMarquee => IsSpanish ? "Desplazar títulos largos" : "Scroll long titles";
+    public static string ShowOnAllTaskbars => IsSpanish ? "Mostrar en todas las barras de tareas" : "Show on all taskbars";
+    public static string CheckForUpdates => IsSpanish ? "Buscar actualizaciones" : "Check for updates";
     public static string UpdateAvailableTitle => IsSpanish ? "Actualización disponible" : "Update available";
     public static string UpdateAvailableBody(string version) =>
         IsSpanish ? $"MediaPill {version} está disponible. Haz clic para descargarla." : $"MediaPill {version} is available. Click to download it.";

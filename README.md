@@ -39,7 +39,7 @@ A minimalist, native **Windows 11 Fluent** media widget embedded directly on the
 * **Reliable Previous Track:** Automatically falls back to `VK_MEDIA_PREV_TRACK` when Apple Music reports `IsPreviousEnabled = False`.
 
 ### Settings
-* **Fluent Settings Window** (System Tray → **Settings…**, double-click the tray icon, or run `MediaPill.exe --settings`) with Mica backdrop: start with Windows, language, keyboard shortcut, pill width, hide when idle, show on all taskbars, middle/right-click actions, artwork accent, scrolling titles, preferred app (None / Apple Music / Spotify) and update checks. Stored in `%LocalAppData%\MediaPill\settings.json`.
+* **Simple Tray Settings:** Everything lives in the System Tray menu as checkable items: start with Windows, language, color from artwork, scroll long titles, show on all taskbars and update checks. Stored in `%LocalAppData%\MediaPill\settings.json`.
 * **Multi-Monitor:** Optionally adds a pill to every secondary taskbar (`Shell_SecondaryTrayWnd`), kept in sync on display changes and Explorer restarts.
 * **Update Notifications:** Checks GitHub Releases at most once a day and shows a tray notification when a newer version is available.
 
@@ -57,14 +57,13 @@ A minimalist, native **Windows 11 Fluent** media widget embedded directly on the
 | Action | Behavior |
 | --- | --- |
 | **Left click** on taskbar widget | Toggle the Fluent flyout card |
-| **Middle click (wheel)** on taskbar widget | Quick **Play / Pause** without opening the flyout (configurable) |
+| **Middle click (wheel)** on taskbar widget | Quick **Play / Pause** without opening the flyout |
 | **Scroll wheel** over taskbar widget | Change the **volume of the playing app** (per-app, like the Volume Mixer; shows `Volume NN%` briefly). Falls back to system volume if the app has no audio session |
-| **Right click** on taskbar widget | Skip to **Next track** (briefly flashes `>|`; configurable) |
+| **Right click** on taskbar widget | Skip to **Next track** (briefly flashes `>|`) |
 | **Click artwork or title** inside the flyout | Bring the source media application to the foreground |
-| **Win + Alt + M** (or **Win + Alt + P** / **Ctrl + Shift + Alt + M** if taken) | Open / close the flyout from anywhere; the active shortcut is shown in Settings |
-| **Double-click** on System Tray icon | Open **Settings** |
+| **Win + Alt + M** (or **Win + Alt + P** / **Ctrl + Shift + Alt + M** if taken) | Open / close the flyout from anywhere; the active shortcut is written to the log |
 | **Left click** on System Tray icon | Show / Hide the taskbar widget |
-| **Right click** on System Tray icon | Menu with **Show / Hide**, **Start with Windows**, **Language** (`English` / `Español`), **Open logs**, and **Exit** |
+| **Right click** on System Tray icon | Menu with **Show / Hide**, **Start with Windows**, **Language** (`English` / `Español`), the setting toggles, **Open logs**, and **Exit** |
 
 ---
 

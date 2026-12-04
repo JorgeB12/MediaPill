@@ -51,6 +51,7 @@ public partial class FlyoutWindow : Window
         _progressTimer.Tick += ProgressTimer_Tick;
 
         _themeService.ThemeChanged += OnThemeChanged;
+        SettingsService.Changed += OnSettingsChanged;
         LocalizationService.LanguageChanged += OnLanguageChanged;
 
         SourceInitialized += (_, _) =>
@@ -69,6 +70,7 @@ public partial class FlyoutWindow : Window
         {
             _progressTimer.Stop();
             _themeService.ThemeChanged -= OnThemeChanged;
+            SettingsService.Changed -= OnSettingsChanged;
             LocalizationService.LanguageChanged -= OnLanguageChanged;
         };
 
@@ -422,6 +424,14 @@ public partial class FlyoutWindow : Window
     }
 
     /// <summary>Progress bar and active toggles use the artwork's color, or the Windows accent as fallback.</summary>
+    private void OnSettingsChanged(AppSettings previous, AppSettings next)
+    {
+        if (previous.ArtworkAccent != next.ArtworkAccent)
+        {
+            Dispatcher.BeginInvoke(() => ApplyAccent(_themeService.Current));
+        }
+    }
+
     private void ApplyAccent(ThemePalette palette)
     {
         if (_artworkColor is { } c && SettingsService.Current.ArtworkAccent)

@@ -26,7 +26,7 @@ public partial class MainWindow : Window
         (NativeMethods.ModControl | NativeMethods.ModShift | NativeMethods.ModAlt, 0x4D, "Ctrl + Shift + Alt + M"),
     };
 
-    /// <summary>Label of the shortcut actually registered, or null if none could be (shown in Settings).</summary>
+    /// <summary>Label of the shortcut actually registered, or null if none could be (logged at startup).</summary>
     public static string? ActiveHotkeyLabel { get; private set; }
     private const float VolumeStep = 0.04f;
 
@@ -66,7 +66,7 @@ public partial class MainWindow : Window
 
     public IntPtr SecondaryTaskbarHandle => _secondaryTaskbarHwnd;
 
-    private static double ActiveTaskbarWidth => SettingsService.Current.PillWidth;
+    private const double ActiveTaskbarWidth = 236.0;
 
     public MainWindow(
         MediaService mediaService,
@@ -176,7 +176,7 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             UpdateVisualState();
-            if (previous.PillWidth != next.PillWidth || previous.HideWhenNoMedia != next.HideWhenNoMedia)
+            if (previous.HideWhenNoMedia != next.HideWhenNoMedia)
             {
                 AttachToTaskbarPosition();
             }
@@ -520,6 +520,7 @@ public partial class MainWindow : Window
                 ? _state.Artist
                 : (!string.IsNullOrWhiteSpace(_state.Album) ? _state.Album : _state.SourceDisplayName))
             : "MediaPill";
+        UpdateTitleFade();
     }
 
     private async void TaskbarPill_MouseWheel(object sender, MouseWheelEventArgs e)
@@ -541,6 +542,7 @@ public partial class MainWindow : Window
 
         _volumeFlashTimer.Stop();
         TaskbarArtistText.Text = LocalizationService.VolumeLevel((int)Math.Round(level.Value * 100));
+        UpdateTitleFade();
         _volumeFlashTimer.Start();
     }
 
@@ -631,8 +633,6 @@ public partial class MainWindow : Window
             TaskbarPill.Opacity = _isTaskbarHovered ? 0.85 : 0.45;
             TaskbarMetaPanel.Visibility = Visibility.Collapsed;
             TaskbarPlayButton.Visibility = Visibility.Collapsed;
-            TaskbarPrevButton.Visibility = Visibility.Collapsed;
-            TaskbarNextButton.Visibility = Visibility.Collapsed;
         }
         else
         {
@@ -640,9 +640,6 @@ public partial class MainWindow : Window
             TaskbarPill.Opacity = 1.0;
             TaskbarMetaPanel.Visibility = Visibility.Visible;
             TaskbarPlayButton.Visibility = Visibility.Visible;
-            var transport = _isTaskbarHovered ? Visibility.Visible : Visibility.Collapsed;
-            TaskbarPrevButton.Visibility = transport;
-            TaskbarNextButton.Visibility = transport;
         }
     }
 
@@ -650,8 +647,7 @@ public partial class MainWindow : Window
     {
         _isTaskbarHovered = true;
         UpdateVisualState();
-        // Prev/Next just appeared and narrowed the title column: measure after layout
-        Dispatcher.BeginInvoke(() => { if (_isTaskbarHovered) StartTitleMarquee(); }, DispatcherPriority.Loaded);
+        StartTitleMarquee();
     }
 
     private void TaskbarPill_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
@@ -670,8 +666,8 @@ public partial class MainWindow : Window
         StopTitleMarquee();
         if (!_state.HasSession || !SettingsService.Current.TitleMarquee) return;
 
-        // The right 16% of the meta panel is covered by the fade-out mask
-        double visibleWidth = TaskbarMetaPanel.ActualWidth * 0.84;
+        // The right edge is covered by the fade-out mask
+        double visibleWidth = TaskbarMetaPanel.ActualWidth - TitleFadeWidth;
         double overflow = TaskbarTitleText.ActualWidth - visibleWidth;
         if (overflow <= 4) return;
 
@@ -695,6 +691,45 @@ public partial class MainWindow : Window
         });
 
         TaskbarTitleText.BeginAnimation(System.Windows.Controls.Canvas.LeftProperty, anim);
+    }
+
+    private const double TitleFadeWidth = 18.0;
+
+    private void TaskbarMetaPanel_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateTitleFade();
+
+    /// <summary>Fades the right edge of the text only when the title or artist line runs into the play button.</summary>
+    private void UpdateTitleFade()
+    {
+        double panel = TaskbarMetaPanel.ActualWidth;
+        if (panel <= TitleFadeWidth) return;
+
+        bool overflows = NaturalWidth(TaskbarTitleText) > panel || NaturalWidth(TaskbarArtistText) > panel;
+        if (!overflows)
+        {
+            TaskbarMetaPanel.OpacityMask = null;
+            return;
+        }
+
+        var mask = new LinearGradientBrush { StartPoint = new System.Windows.Point(0, 0), EndPoint = new System.Windows.Point(1, 0) };
+        mask.GradientStops.Add(new GradientStop(Colors.Black, 0));
+        mask.GradientStops.Add(new GradientStop(Colors.Black, 1 - TitleFadeWidth / panel));
+        mask.GradientStops.Add(new GradientStop(Colors.Transparent, 1));
+        mask.Freeze();
+        TaskbarMetaPanel.OpacityMask = mask;
+    }
+
+    private double NaturalWidth(System.Windows.Controls.TextBlock text)
+    {
+        if (string.IsNullOrEmpty(text.Text)) return 0;
+        var formatted = new FormattedText(
+            text.Text,
+            System.Globalization.CultureInfo.CurrentUICulture,
+            text.FlowDirection,
+            new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch),
+            text.FontSize,
+            System.Windows.Media.Brushes.Black,
+            VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        return formatted.WidthIncludingTrailingWhitespace;
     }
 
     private void StopTitleMarquee()
@@ -793,18 +828,6 @@ public partial class MainWindow : Window
             source = VisualTreeHelper.GetParent(source);
         }
         return false;
-    }
-
-    private async void PrevButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (!_state.HasSession) return;
-        await _mediaService.PreviousAsync();
-    }
-
-    private async void NextButton_Click(object sender, RoutedEventArgs e)
-    {
-        if (!_state.HasSession) return;
-        await _mediaService.NextAsync();
     }
 
     private async void PlayPauseButton_Click(object sender, RoutedEventArgs e)

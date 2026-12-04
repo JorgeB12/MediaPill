@@ -76,8 +76,6 @@
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
             <!-- Mini carátula con esquinas redondeadas limpias -->
@@ -98,19 +96,13 @@
                       VerticalAlignment="Center"/>
             </Border>
 
-            <!-- Metadatos con OpacityMask degradado en el borde derecho para títulos largos -->
+            <!-- Metadata; a fade on the right edge is added in code only when the text reaches the play button -->
             <Grid x:Name="TaskbarMetaPanel"
                   Grid.Column="1"
                   Margin="8,0,6,0"
                   VerticalAlignment="Center"
-                  ClipToBounds="True">
-                <Grid.OpacityMask>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                        <GradientStop Color="#FF000000" Offset="0.0"/>
-                        <GradientStop Color="#FF000000" Offset="0.84"/>
-                        <GradientStop Color="#00000000" Offset="1.0"/>
-                    </LinearGradientBrush>
-                </Grid.OpacityMask>
+                  ClipToBounds="True"
+                  SizeChanged="TaskbarMetaPanel_SizeChanged">
 
                 <StackPanel VerticalAlignment="Center">
                     <!-- Canvas lets the title keep its full width so it can scroll (marquee) on hover -->
@@ -133,21 +125,9 @@
                 </StackPanel>
             </Grid>
 
-            <!-- Previous / Next appear only while the pill is hovered -->
-            <Button x:Name="TaskbarPrevButton"
-                    Grid.Column="2"
-                    Style="{StaticResource TaskbarMiniButtonStyle}"
-                    Width="26"
-                    Visibility="Collapsed"
-                    Click="PrevButton_Click">
-                <Path Data="M6,18V6H8V18H6M9.5,12L18,6V18L9.5,12Z"
-                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                      Width="10" Height="10" Stretch="Uniform"/>
-            </Button>
-
             <!-- Botón rápido Play/Pausa plano estilo Fluent -->
             <Button x:Name="TaskbarPlayButton"
-                    Grid.Column="3"
+                    Grid.Column="2"
                     Style="{StaticResource TaskbarMiniButtonStyle}"
                     VerticalAlignment="Center"
                     HorizontalAlignment="Center"
@@ -182,17 +162,6 @@
                               Stretch="Uniform"
                               Visibility="Collapsed"/>
                     </Grid>
-            </Button>
-
-            <Button x:Name="TaskbarNextButton"
-                    Grid.Column="4"
-                    Style="{StaticResource TaskbarMiniButtonStyle}"
-                    Width="26"
-                    Visibility="Collapsed"
-                    Click="NextButton_Click">
-                <Path Data="M16,18H18V6H16M6,18L14.5,12L6,6V18Z"
-                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                      Width="10" Height="10" Stretch="Uniform"/>
             </Button>
         </Grid>
     </Border>

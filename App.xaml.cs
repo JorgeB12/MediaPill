@@ -19,12 +19,14 @@ public partial class App : System.Windows.Application
     private Forms.ToolStripMenuItem? _langEnglishItem;
     private Forms.ToolStripMenuItem? _langSpanishItem;
     private Forms.ToolStripMenuItem? _openLogsItem;
-    private Forms.ToolStripMenuItem? _settingsItem;
+    private Forms.ToolStripMenuItem? _artworkAccentItem;
+    private Forms.ToolStripMenuItem? _marqueeItem;
+    private Forms.ToolStripMenuItem? _allTaskbarsItem;
+    private Forms.ToolStripMenuItem? _updatesItem;
     private Forms.ToolStripMenuItem? _exitItem;
     private Icon? _appIcon;
     private MainWindow? _mainWindow;
     private readonly List<MainWindow> _secondaryWindows = new();
-    private SettingsWindow? _settingsWindow;
     private string? _pendingUpdateUrl;
     private FlyoutWindow? _flyoutWindow;
     private MediaService? _mediaService;
@@ -65,11 +67,6 @@ public partial class App : System.Windows.Application
         SetupTrayIcon();
         SyncSecondaryPills();
         _ = CheckForUpdatesOnStartupAsync();
-
-        if (e.Args.Any(a => string.Equals(a, "--settings", StringComparison.OrdinalIgnoreCase)))
-        {
-            OpenSettings();
-        }
         Log.Info($"MediaPill {typeof(App).Assembly.GetName().Version} started");
 
         try
@@ -152,24 +149,6 @@ public partial class App : System.Windows.Application
         }
     }
 
-    private void OpenSettings()
-    {
-        if (_themeService is null) return;
-
-        if (_settingsWindow is null)
-        {
-            _settingsWindow = new SettingsWindow(_themeService);
-            _settingsWindow.Closed += (_, _) => _settingsWindow = null;
-            _settingsWindow.Show();
-        }
-
-        if (_settingsWindow.WindowState == WindowState.Minimized)
-        {
-            _settingsWindow.WindowState = WindowState.Normal;
-        }
-        _settingsWindow.Activate();
-    }
-
     private async Task CheckForUpdatesOnStartupAsync()
     {
         var settings = SettingsService.Current;
@@ -223,12 +202,6 @@ public partial class App : System.Windows.Application
 
         var menu = new Forms.ContextMenuStrip();
 
-        _settingsItem = new Forms.ToolStripMenuItem(LocalizationService.Settings);
-        _settingsItem.Font = new Font(_settingsItem.Font, System.Drawing.FontStyle.Bold);
-        _settingsItem.Click += (_, _) => OpenSettings();
-        menu.Items.Add(_settingsItem);
-        menu.Items.Add(new Forms.ToolStripSeparator());
-
         _showHideItem = new Forms.ToolStripMenuItem(LocalizationService.ShowHide);
         _showHideItem.Click += (_, _) => ToggleWindowVisibility();
         menu.Items.Add(_showHideItem);
@@ -258,6 +231,19 @@ public partial class App : System.Windows.Application
         _languageMenu.DropDownItems.Add(_langSpanishItem);
         menu.Items.Add(_languageMenu);
 
+        menu.Items.Add(new Forms.ToolStripSeparator());
+
+        _artworkAccentItem = SettingToggle(s => s.ArtworkAccent, (s, on) => s with { ArtworkAccent = on });
+        _marqueeItem = SettingToggle(s => s.TitleMarquee, (s, on) => s with { TitleMarquee = on });
+        _allTaskbarsItem = SettingToggle(s => s.ShowOnAllTaskbars, (s, on) => s with { ShowOnAllTaskbars = on });
+        _updatesItem = SettingToggle(s => s.CheckForUpdates, (s, on) => s with { CheckForUpdates = on });
+        menu.Items.Add(_artworkAccentItem);
+        menu.Items.Add(_marqueeItem);
+        menu.Items.Add(_allTaskbarsItem);
+        menu.Items.Add(_updatesItem);
+
+        menu.Items.Add(new Forms.ToolStripSeparator());
+
         _openLogsItem = new Forms.ToolStripMenuItem(LocalizationService.OpenLogs);
         _openLogsItem.Click += (_, _) => Log.OpenLogFolder();
         menu.Items.Add(_openLogsItem);
@@ -268,7 +254,7 @@ public partial class App : System.Windows.Application
         _exitItem.Click += (_, _) => Shutdown();
         menu.Items.Add(_exitItem);
 
-        // Start with Windows can also be toggled from the settings window; re-read it on open
+        // Start with Windows can be changed outside the app (Task Manager); re-read it on open
         menu.Opening += (_, _) =>
         {
             if (_startupItem is not null) _startupItem.Checked = StartupService.IsEnabled();
@@ -289,11 +275,6 @@ public partial class App : System.Windows.Application
         {
             if (_pendingUpdateUrl is not null) UpdateService.OpenInBrowser(_pendingUpdateUrl);
         };
-        _trayIcon.MouseDoubleClick += (_, args) =>
-        {
-            if (args.Button == Forms.MouseButtons.Left) OpenSettings();
-        };
-
         _trayIcon.MouseClick += (_, args) =>
         {
             if (args.Button == Forms.MouseButtons.Left)
@@ -301,6 +282,19 @@ public partial class App : System.Windows.Application
                 ToggleWindowVisibility();
             }
         };
+    }
+
+    /// <summary>A checkable tray item bound to one boolean setting.</summary>
+    private static Forms.ToolStripMenuItem SettingToggle(
+        Func<AppSettings, bool> read, Func<AppSettings, bool, AppSettings> write)
+    {
+        var item = new Forms.ToolStripMenuItem
+        {
+            CheckOnClick = true,
+            Checked = read(SettingsService.Current)
+        };
+        item.Click += (_, _) => SettingsService.Update(s => write(s, item.Checked));
+        return item;
     }
 
     private void OnLanguageChanged(AppLanguage _)
@@ -313,7 +307,10 @@ public partial class App : System.Windows.Application
         if (_showHideItem is not null) _showHideItem.Text = LocalizationService.ShowHide;
         if (_startupItem is not null) _startupItem.Text = LocalizationService.StartWithWindows;
         if (_languageMenu is not null) _languageMenu.Text = LocalizationService.Language;
-        if (_settingsItem is not null) _settingsItem.Text = LocalizationService.Settings;
+        if (_artworkAccentItem is not null) _artworkAccentItem.Text = LocalizationService.ArtworkAccent;
+        if (_marqueeItem is not null) _marqueeItem.Text = LocalizationService.TitleMarquee;
+        if (_allTaskbarsItem is not null) _allTaskbarsItem.Text = LocalizationService.ShowOnAllTaskbars;
+        if (_updatesItem is not null) _updatesItem.Text = LocalizationService.CheckForUpdates;
         if (_openLogsItem is not null) _openLogsItem.Text = LocalizationService.OpenLogs;
         if (_exitItem is not null) _exitItem.Text = LocalizationService.Exit;
 
@@ -367,7 +364,6 @@ public partial class App : System.Windows.Application
         SettingsService.Changed -= OnSettingsChanged;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
 
-        _settingsWindow?.Close();
         foreach (var pill in _secondaryWindows) pill.Close();
         _secondaryWindows.Clear();
 

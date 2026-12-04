@@ -40,16 +40,10 @@ public sealed record AppSettings
     public bool CheckForUpdates { get; init; } = true;
 
     public DateTimeOffset LastUpdateCheck { get; init; } = DateTimeOffset.MinValue;
-
-    /// <summary>Width of the taskbar pill while media is present, in DIPs.</summary>
-    public double PillWidth { get; init; } = 236;
 }
 
 public static class SettingsService
 {
-    public const double MinPillWidth = 180;
-    public const double MaxPillWidth = 360;
-
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -82,7 +76,6 @@ public static class SettingsService
 
     private static AppSettings Normalize(AppSettings s) => s with
     {
-        PillWidth = Math.Clamp(s.PillWidth, MinPillWidth, MaxPillWidth),
         PriorityApp = s.PriorityApp ?? string.Empty
     };
 
