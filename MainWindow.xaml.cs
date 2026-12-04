@@ -339,6 +339,10 @@ public partial class MainWindow : Window
             : LocalizationService.NoMediaPlaying;
 
         UpdateArtistLine();
+        if (_isTaskbarHovered)
+        {
+            Dispatcher.BeginInvoke(StartTitleMarquee, DispatcherPriority.Loaded);
+        }
 
         UpdateThumbnail(_state.HasSession ? _state.ThumbnailBytes : null);
         UpdatePlaybackIcon();
@@ -483,12 +487,56 @@ public partial class MainWindow : Window
     {
         _isTaskbarHovered = true;
         UpdateVisualState();
+        StartTitleMarquee();
     }
 
     private void TaskbarPill_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
     {
         _isTaskbarHovered = false;
         UpdateVisualState();
+        StopTitleMarquee();
+    }
+
+    /// <summary>
+    /// Scrolls a title that doesn't fit: pause, glide left at a reading pace, pause, snap back, repeat.
+    /// Runs only while hovered, so there is no idle CPU cost.
+    /// </summary>
+    private void StartTitleMarquee()
+    {
+        StopTitleMarquee();
+        if (!_state.HasSession || !SettingsService.Current.TitleMarquee) return;
+
+        // The right 16% of the meta panel is covered by the fade-out mask
+        double visibleWidth = TaskbarMetaPanel.ActualWidth * 0.84;
+        double overflow = TaskbarTitleText.ActualWidth - visibleWidth;
+        if (overflow <= 4) return;
+
+        const double pixelsPerSecond = 32.0;
+        var start = TimeSpan.FromMilliseconds(700);
+        var glide = TimeSpan.FromSeconds(overflow / pixelsPerSecond);
+        var hold = TimeSpan.FromMilliseconds(1200);
+        var back = TimeSpan.FromMilliseconds(250);
+
+        var anim = new System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames
+        {
+            RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever
+        };
+        anim.KeyFrames.Add(new System.Windows.Media.Animation.DiscreteDoubleKeyFrame(0, TimeSpan.Zero));
+        anim.KeyFrames.Add(new System.Windows.Media.Animation.LinearDoubleKeyFrame(0, start));
+        anim.KeyFrames.Add(new System.Windows.Media.Animation.LinearDoubleKeyFrame(-overflow, start + glide));
+        anim.KeyFrames.Add(new System.Windows.Media.Animation.LinearDoubleKeyFrame(-overflow, start + glide + hold));
+        anim.KeyFrames.Add(new System.Windows.Media.Animation.EasingDoubleKeyFrame(0, start + glide + hold + back)
+        {
+            EasingFunction = new System.Windows.Media.Animation.CubicEase()
+        });
+
+        TaskbarTitleText.BeginAnimation(System.Windows.Controls.Canvas.LeftProperty, anim);
+    }
+
+    private void StopTitleMarquee()
+    {
+        TaskbarTitleText.BeginAnimation(System.Windows.Controls.Canvas.LeftProperty, null);
+        System.Windows.Controls.Canvas.SetLeft(TaskbarTitleText, 0);
     }
 
     private async void TaskbarPill_MouseDown(object sender, MouseButtonEventArgs e)

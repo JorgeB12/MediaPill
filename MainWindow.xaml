@@ -111,13 +111,17 @@
                 </Grid.OpacityMask>
 
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock x:Name="TaskbarTitleText"
-                               Text="No media playing"
-                               Foreground="{DynamicResource TextPrimaryBrush}"
-                               FontFamily="Segoe UI Variable Text, Segoe UI"
-                               FontSize="12"
-                               FontWeight="SemiBold"
-                               TextWrapping="NoWrap"/>
+                    <!-- Canvas lets the title keep its full width so it can scroll (marquee) on hover -->
+                    <Canvas x:Name="TaskbarTitleCanvas"
+                            Height="{Binding ActualHeight, ElementName=TaskbarTitleText}">
+                        <TextBlock x:Name="TaskbarTitleText"
+                                   Text="No media playing"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   FontFamily="Segoe UI Variable Text, Segoe UI"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   TextWrapping="NoWrap"/>
+                    </Canvas>
                     <TextBlock x:Name="TaskbarArtistText"
                                Text="MediaPill"
                                Foreground="{DynamicResource TextSecondaryBrush}"

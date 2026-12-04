@@ -25,6 +25,7 @@ public partial class FlyoutWindow : Window
     private MediaState _state = MediaState.Empty;
     private double _displayPositionMs;
     private byte[]? _lastThumbnailRef;
+    private (byte R, byte G, byte B)? _artworkColor;
     private double _anchorLeftDips;
     private double _anchorTaskbarTopDips;
     private bool _isScrubbing;
@@ -156,7 +157,7 @@ public partial class FlyoutWindow : Window
     {
         Resources["TextPrimaryBrush"] = palette.TextPrimary;
         Resources["TextSecondaryBrush"] = palette.TextSecondary;
-        Resources["AccentBrush"] = palette.Accent;
+        ApplyAccent(palette);
         Resources["ButtonHoverBrush"] = palette.ButtonHoverBg;
         Resources["ButtonPressedBrush"] = palette.ButtonPressedBg;
         Resources["TrackBgBrush"] = palette.TrackBg;
@@ -370,6 +371,8 @@ public partial class FlyoutWindow : Window
         if (bytes is null || bytes.Length == 0)
         {
             _lastThumbnailRef = null;
+            _artworkColor = null;
+            ApplyAccent(_themeService.Current);
             FlyoutArtworkBorder.Background = _themeService.Current.ArtFallbackBg;
             FlyoutArtworkFallback.Visibility = Visibility.Visible;
             return;
@@ -401,13 +404,54 @@ public partial class FlyoutWindow : Window
             _lastThumbnailRef = bytes;
             FlyoutArtworkBorder.Background = brush;
             FlyoutArtworkFallback.Visibility = Visibility.Collapsed;
+
+            _artworkColor = ExtractArtworkColor(bitmap);
+            ApplyAccent(_themeService.Current);
         }
         catch (Exception ex)
         {
             Log.Warn("Could not decode album artwork", ex);
             _lastThumbnailRef = null;
+            _artworkColor = null;
+            ApplyAccent(_themeService.Current);
             FlyoutArtworkBorder.Background = _themeService.Current.ArtFallbackBg;
             FlyoutArtworkFallback.Visibility = Visibility.Visible;
+        }
+    }
+
+    /// <summary>Progress bar and active toggles use the artwork's color, or the Windows accent as fallback.</summary>
+    private void ApplyAccent(ThemePalette palette)
+    {
+        if (_artworkColor is { } c && SettingsService.Current.ArtworkAccent)
+        {
+            var (r, g, b) = ArtworkColor.ForTheme(c, palette.IsLightTheme);
+            var brush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
+            brush.Freeze();
+            Resources["AccentBrush"] = brush;
+        }
+        else
+        {
+            Resources["AccentBrush"] = palette.Accent;
+        }
+    }
+
+    private static (byte R, byte G, byte B)? ExtractArtworkColor(BitmapSource source)
+    {
+        try
+        {
+            // Downsample to 24 px wide: plenty for a dominant color, and costs microseconds
+            var small = new TransformedBitmap(source, new ScaleTransform(
+                24.0 / source.PixelWidth, 24.0 / source.PixelWidth));
+            var bgra = new FormatConvertedBitmap(small, PixelFormats.Bgra32, null, 0);
+            int stride = bgra.PixelWidth * 4;
+            var pixels = new byte[stride * bgra.PixelHeight];
+            bgra.CopyPixels(pixels, stride, 0);
+            return ArtworkColor.Dominant(pixels);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug("Artwork color extraction failed", ex);
+            return null;
         }
     }
 

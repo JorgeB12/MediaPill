@@ -12,6 +12,7 @@
     <Compile Include="..\..\Services\KnownApps.cs" Link="Linked\KnownApps.cs" />
     <Compile Include="..\..\Services\SessionSelector.cs" Link="Linked\SessionSelector.cs" />
     <Compile Include="..\..\Services\TimelineMath.cs" Link="Linked\TimelineMath.cs" />
+    <Compile Include="..\..\Services\ArtworkColor.cs" Link="Linked\ArtworkColor.cs" />
   </ItemGroup>
 
   <ItemGroup>
