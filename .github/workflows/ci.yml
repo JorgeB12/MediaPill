@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build app
+        run: dotnet build MediaPill.csproj -c Release -warnaserror
+
+      - name: Run unit tests
+        run: dotnet test tests/MediaPill.Tests/MediaPill.Tests.csproj -c Release --logger "console;verbosity=normal"

@@ -26,6 +26,12 @@ public sealed class MediaService : IDisposable
 
     public MediaState CurrentState { get; private set; } = MediaState.Empty;
 
+    /// <summary>
+    /// KnownApps key of the app that wins over other playing sessions (Apple Music by default).
+    /// Null or empty disables the priority rule.
+    /// </summary>
+    public string? PriorityAppKey { get; set; } = KnownApps.AppleMusicKey;
+
     public event Action<MediaState>? MediaChanged;
 
     public async Task StartAsync()
@@ -43,9 +49,10 @@ public sealed class MediaService : IDisposable
                 Timeout.Infinite,
                 Timeout.Infinite);
         }
-        catch
+        catch (Exception ex)
         {
-            // Evitar cualquier fallo si GSMTC no está disponible momentáneamente
+            // GSMTC can be momentarily unavailable (e.g. right after logon)
+            Log.Error("Could not initialize GSMTC session manager", ex);
         }
     }
 
@@ -154,56 +161,23 @@ public sealed class MediaService : IDisposable
     private (GlobalSystemMediaTransportControlsSession? Session, int Index, int Count) ResolveTargetSession()
     {
         var sessions = GetSessionsSafe();
-        if (sessions.Count == 0)
-        {
-            _pinnedAppId = null;
-            return (null, 0, 0);
-        }
-
-        // 1. Si el usuario seleccionó manualmente una sesión y sigue activa, respetarla
-        if (!string.IsNullOrEmpty(_pinnedAppId))
-        {
-            int pinnedIdx = FindIndexByAppId(sessions, _pinnedAppId);
-            if (pinnedIdx >= 0)
-            {
-                return (sessions[pinnedIdx], pinnedIdx, sessions.Count);
-            }
-            _pinnedAppId = null;
-        }
-
-        // 2. Prioridad a Apple Music cuando está reproduciendo (evita secuestros por pestañas de navegador)
+        var infos = new SessionInfo[sessions.Count];
         for (int i = 0; i < sessions.Count; i++)
         {
-            if (IsAppleMusic(sessions[i].SourceAppUserModelId) && IsSessionPlaying(sessions[i]))
-            {
-                return (sessions[i], i, sessions.Count);
-            }
+            infos[i] = new SessionInfo(SafeGetAppId(sessions[i]), IsSessionPlaying(sessions[i]));
         }
 
-        // 3. Si alguna otra sesión está reproduciendo actualmente, preferirla
         var current = SafeGetCurrentSession();
-        if (current is not null && IsSessionPlaying(current))
-        {
-            int idx = FindIndexByAppId(sessions, current.SourceAppUserModelId);
-            if (idx >= 0) return (sessions[idx], idx, sessions.Count);
-        }
+        var selection = SessionSelector.Select(
+            infos,
+            _pinnedAppId,
+            current is null ? null : SafeGetAppId(current),
+            PriorityAppKey);
 
-        for (int i = 0; i < sessions.Count; i++)
-        {
-            if (IsSessionPlaying(sessions[i]))
-            {
-                return (sessions[i], i, sessions.Count);
-            }
-        }
-
-        // 4. Fallback a la sesión actual de Windows o la primera disponible
-        if (current is not null)
-        {
-            int idx = FindIndexByAppId(sessions, current.SourceAppUserModelId);
-            if (idx >= 0) return (sessions[idx], idx, sessions.Count);
-        }
-
-        return (sessions[0], 0, sessions.Count);
+        _pinnedAppId = selection.PinnedAppId;
+        return selection.Index < 0
+            ? (null, 0, 0)
+            : (sessions[selection.Index], selection.Index, sessions.Count);
     }
 
     private GlobalSystemMediaTransportControlsSession? SafeGetCurrentSession()
@@ -216,24 +190,6 @@ public sealed class MediaService : IDisposable
         {
             return null;
         }
-    }
-
-    private static int FindIndexByAppId(
-        IReadOnlyList<GlobalSystemMediaTransportControlsSession> sessions,
-        string appId)
-    {
-        for (int i = 0; i < sessions.Count; i++)
-        {
-            try
-            {
-                if (string.Equals(sessions[i].SourceAppUserModelId, appId, StringComparison.OrdinalIgnoreCase))
-                {
-                    return i;
-                }
-            }
-            catch { }
-        }
-        return -1;
     }
 
     private static bool IsSessionPlaying(GlobalSystemMediaTransportControlsSession session)
@@ -249,44 +205,6 @@ public sealed class MediaService : IDisposable
         }
     }
 
-    public static bool IsAppleMusic(string? appId) =>
-        !string.IsNullOrEmpty(appId) &&
-        (appId.Contains("AppleMusic", StringComparison.OrdinalIgnoreCase) ||
-         appId.Contains("AppleInc.AppleMusic", StringComparison.OrdinalIgnoreCase));
-
-    public static string GetFriendlyAppName(string? appId)
-    {
-        if (string.IsNullOrWhiteSpace(appId)) return "System Audio";
-
-        if (IsAppleMusic(appId)) return "Apple Music";
-        if (appId.Contains("Spotify", StringComparison.OrdinalIgnoreCase)) return "Spotify";
-        if (appId.Contains("msedge", StringComparison.OrdinalIgnoreCase)) return "Edge";
-        if (appId.Contains("chrome", StringComparison.OrdinalIgnoreCase)) return "Chrome";
-        if (appId.Contains("firefox", StringComparison.OrdinalIgnoreCase)) return "Firefox";
-        if (appId.Contains("brave", StringComparison.OrdinalIgnoreCase)) return "Brave";
-        if (appId.Contains("opera", StringComparison.OrdinalIgnoreCase)) return "Opera";
-        if (appId.Contains("vlc", StringComparison.OrdinalIgnoreCase)) return "VLC";
-        if (appId.Contains("tidal", StringComparison.OrdinalIgnoreCase)) return "TIDAL";
-        if (appId.Contains("YouTubeMusic", StringComparison.OrdinalIgnoreCase)) return "YouTube Music";
-        if (appId.Contains("ZuneMusic", StringComparison.OrdinalIgnoreCase)) return "Media Player";
-
-        string clean = appId;
-        int bang = clean.IndexOf('!');
-        if (bang > 0) clean = clean[..bang];
-        int underscore = clean.IndexOf('_');
-        if (underscore > 0) clean = clean[..underscore];
-        if (clean.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-        {
-            clean = clean[..^4];
-        }
-        int lastDot = clean.LastIndexOf('.');
-        if (lastDot >= 0 && lastDot < clean.Length - 1)
-        {
-            clean = clean[(lastDot + 1)..];
-        }
-
-        return string.IsNullOrWhiteSpace(clean) ? "System Audio" : clean;
-    }
 
     public async Task SelectNextSessionAsync() => await CycleSessionAsync(+1);
 
@@ -297,8 +215,7 @@ public sealed class MediaService : IDisposable
         var sessions = GetSessionsSafe();
         if (sessions.Count <= 1) return;
 
-        int currentIdx = CurrentState.SessionIndex;
-        int nextIdx = (currentIdx + delta + sessions.Count) % sessions.Count;
+        int nextIdx = SessionSelector.Cycle(CurrentState.SessionIndex, delta, sessions.Count);
         try
         {
             _pinnedAppId = sessions[nextIdx].SourceAppUserModelId;
@@ -375,9 +292,10 @@ public sealed class MediaService : IDisposable
                 }
             } while (_refreshPending && !_disposed);
         }
-        catch
+        catch (Exception ex)
         {
-            // Las sesiones GSMTC pueden cerrarse a mitad de lectura
+            // GSMTC sessions can close mid-read; expected, so debug-only
+            Log.Debug("Refresh aborted", ex);
         }
         finally
         {
@@ -427,7 +345,7 @@ public sealed class MediaService : IDisposable
         }
         catch { }
 
-        string sourceDisplayName = GetFriendlyAppName(sourceAppId);
+        string sourceDisplayName = KnownApps.GetDisplayName(sourceAppId);
 
         string title = string.Empty;
         string artist = string.Empty;
@@ -490,7 +408,7 @@ public sealed class MediaService : IDisposable
                 isPlaying = playbackInfo.PlaybackStatus ==
                             GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
                 bool controlsAllowSeek = playbackInfo.Controls?.IsPlaybackPositionEnabled ?? false;
-                canSeek = controlsAllowSeek && !IsAppleMusic(sourceAppId);
+                canSeek = controlsAllowSeek && !KnownApps.IsAppleMusic(sourceAppId);
             }
         }
         catch { }
@@ -510,30 +428,8 @@ public sealed class MediaService : IDisposable
                 var pos = timeline.Position;
                 timelineUpdated = timeline.LastUpdatedTime;
 
-                if (end > start)
-                {
-                    durationMs = (end - start).TotalMilliseconds;
-                }
-
-                if (pos > start)
-                {
-                    rawPositionMs = (pos - start).TotalMilliseconds;
-                    positionMs = rawPositionMs;
-                }
-
-                if (isPlaying && timelineUpdated > DateTimeOffset.UnixEpoch)
-                {
-                    var elapsedMs = (now - timelineUpdated).TotalMilliseconds;
-                    if (elapsedMs > 0 && (durationMs <= 0 || elapsedMs <= durationMs))
-                    {
-                        positionMs += elapsedMs;
-                    }
-                }
-
-                if (durationMs > 0 && positionMs > durationMs)
-                {
-                    positionMs = durationMs;
-                }
+                (rawPositionMs, positionMs, durationMs) =
+                    TimelineMath.Compute(start, end, pos, timelineUpdated, isPlaying, now);
             }
         }
         catch
@@ -628,7 +524,10 @@ public sealed class MediaService : IDisposable
                 await RefreshAsync();
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Log.Warn("PlayPause command failed", ex);
+        }
     }
 
     public async Task NextAsync()
@@ -643,7 +542,10 @@ public sealed class MediaService : IDisposable
                 await RefreshAsync();
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Log.Warn("Next command failed", ex);
+        }
     }
 
     public async Task PreviousAsync()
@@ -675,7 +577,10 @@ public sealed class MediaService : IDisposable
             await Task.Delay(120);
             await RefreshAsync();
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Log.Warn("Previous command failed", ex);
+        }
     }
 
     public async Task SeekAsync(double positionMs)
@@ -693,140 +598,13 @@ public sealed class MediaService : IDisposable
             await Task.Delay(100);
             await RefreshAsync();
         }
-        catch { }
-    }
-
-    public void FocusSourceApp()
-    {
-        string appId = CurrentState.SourceAppId;
-        if (string.IsNullOrWhiteSpace(appId)) return;
-
-        try
+        catch (Exception ex)
         {
-            var candidateNames = GetCandidateProcessNames(appId);
-            foreach (var procName in candidateNames)
-            {
-                var processes = Process.GetProcessesByName(procName);
-                try
-                {
-                    foreach (var proc in processes)
-                    {
-                        var hwnd = proc.MainWindowHandle;
-                        if (hwnd == IntPtr.Zero)
-                        {
-                            hwnd = FindVisibleWindowForProcess((uint)proc.Id);
-                        }
-
-                        if (hwnd != IntPtr.Zero)
-                        {
-                            if (NativeMethods.IsIconic(hwnd))
-                            {
-                                NativeMethods.ShowWindow(hwnd, NativeMethods.SwRestore);
-                            }
-                            NativeMethods.SetForegroundWindow(hwnd);
-                            return;
-                        }
-                    }
-                }
-                finally
-                {
-                    foreach (var proc in processes) proc.Dispose();
-                }
-            }
-
-            // Fallback para apps MSIX / Store (p. ej. Apple Music minimizada en bandeja)
-            if (appId.Contains('!'))
-            {
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = "explorer.exe",
-                    Arguments = $"shell:AppsFolder\\{appId}",
-                    UseShellExecute = true
-                });
-            }
-        }
-        catch { }
-    }
-
-    private static IEnumerable<string> GetCandidateProcessNames(string appId)
-    {
-        if (IsAppleMusic(appId))
-        {
-            yield return "AppleMusic";
-            yield break;
-        }
-
-        if (appId.Contains("Spotify", StringComparison.OrdinalIgnoreCase))
-        {
-            yield return "Spotify";
-            yield break;
-        }
-
-        if (appId.Contains("msedge", StringComparison.OrdinalIgnoreCase))
-        {
-            yield return "msedge";
-            yield break;
-        }
-
-        if (appId.Contains("chrome", StringComparison.OrdinalIgnoreCase))
-        {
-            yield return "chrome";
-            yield break;
-        }
-
-        if (appId.Contains("firefox", StringComparison.OrdinalIgnoreCase))
-        {
-            yield return "firefox";
-            yield break;
-        }
-
-        if (appId.Contains("brave", StringComparison.OrdinalIgnoreCase))
-        {
-            yield return "brave";
-            yield break;
-        }
-
-        if (appId.Contains("opera", StringComparison.OrdinalIgnoreCase))
-        {
-            yield return "opera";
-            yield break;
-        }
-
-        if (appId.Contains("vlc", StringComparison.OrdinalIgnoreCase))
-        {
-            yield return "vlc";
-            yield break;
-        }
-
-        string stripped = appId;
-        int bang = stripped.IndexOf('!');
-        if (bang > 0) stripped = stripped[..bang];
-        if (stripped.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-        {
-            stripped = stripped[..^4];
-        }
-        if (!string.IsNullOrWhiteSpace(stripped))
-        {
-            yield return stripped;
+            Log.Warn("Seek command failed", ex);
         }
     }
 
-    private static IntPtr FindVisibleWindowForProcess(uint pid)
-    {
-        IntPtr found = IntPtr.Zero;
-        NativeMethods.EnumWindows((hwnd, _) =>
-        {
-            NativeMethods.GetWindowThreadProcessId(hwnd, out uint winPid);
-            if (winPid == pid && NativeMethods.IsWindowVisible(hwnd))
-            {
-                found = hwnd;
-                return false;
-            }
-            return true;
-        }, IntPtr.Zero);
-
-        return found;
-    }
+    public void FocusSourceApp() => WindowFocusService.FocusApp(CurrentState.SourceAppId);
 
     public void Dispose()
     {

@@ -35,8 +35,9 @@ A minimalist, native **Windows 11 Fluent** media widget embedded directly on the
 
 ### Efficiency & System Tray
 * **0% Idle CPU:** All timers stop completely while the flyout is closed or playback is paused; opening the flyout computes the exact position instantaneously via `RawPositionMs + (UtcNow - TimelineLastUpdated)`.
-* **Single-Instance Guard:** Uses a global `Mutex` (`Global\MediaPill_SingleInstance_Mutex`) to prevent duplicate windows or tray icons.
+* **Single-Instance Guard:** Uses a per-session `Mutex` (`Local\MediaPill_SingleInstance_Mutex`) to prevent duplicate windows or tray icons, while still allowing each signed-in Windows user (Fast User Switching) to run their own copy.
 * **Start with Windows:** Built-in toggle in the System Tray menu (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
+* **Diagnostics Log:** Errors are written to `%LocalAppData%\MediaPill\log.txt` (auto-rotated at 512 KB); open it from **System Tray → Open logs**. Unhandled exceptions are logged instead of silently closing the widget.
 * **English & Spanish UI:** Automatically matches your Windows display language on first launch, with instant live switching via **System Tray → Language** (`English` / `Español`).
 
 ---
@@ -50,7 +51,7 @@ A minimalist, native **Windows 11 Fluent** media widget embedded directly on the
 | **Right click** on taskbar widget | Skip to **Next track** (briefly flashes `>|`) |
 | **Click artwork or title** inside the flyout | Bring the source media application to the foreground |
 | **Left click** on System Tray icon | Show / Hide the taskbar widget |
-| **Right click** on System Tray icon | Menu with **Show / Hide**, **Start with Windows**, **Language** (`English` / `Español`), and **Exit** |
+| **Right click** on System Tray icon | Menu with **Show / Hide**, **Start with Windows**, **Language** (`English` / `Español`), **Open logs**, and **Exit** |
 
 ---
 
@@ -84,9 +85,12 @@ cd MediaPill
 # 2. Run in development mode
 dotnet run --project MediaPill.csproj
 
-# 3. Publish single-file executable (portable, requires .NET 8 Runtime)
+# 3. Run unit tests
+dotnet test tests/MediaPill.Tests/MediaPill.Tests.csproj
+
+# 4. Publish single-file executable (portable, requires .NET 8 Runtime)
 dotnet publish MediaPill.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o publish
 
-# 4. Publish single-file executable (standalone, no dependencies)
+# 5. Publish single-file executable (standalone, no dependencies)
 dotnet publish MediaPill.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:DebugType=None -p:DebugSymbols=false -o publish-standalone
 ```

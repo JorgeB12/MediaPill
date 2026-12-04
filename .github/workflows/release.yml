@@ -21,6 +21,14 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Derive version from tag
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart('v')
+          "APP_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Run unit tests
+        run: dotnet test tests/MediaPill.Tests/MediaPill.Tests.csproj -c Release
+
       - name: Publish Framework-Dependent (Portable)
         run: |
           dotnet publish MediaPill.csproj -c Release -r win-x64 `
@@ -29,6 +37,7 @@ jobs:
             -p:IncludeNativeLibrariesForSelfExtract=true `
             -p:DebugType=None `
             -p:DebugSymbols=false `
+            -p:Version=${{ env.APP_VERSION }} `
             -o dist/portable
           Compress-Archive -Path dist/portable/MediaPill.exe -DestinationPath MediaPill-win-x64-portable.zip -Force
 
@@ -41,6 +50,7 @@ jobs:
             -p:EnableCompressionInSingleFile=true `
             -p:DebugType=None `
             -p:DebugSymbols=false `
+            -p:Version=${{ env.APP_VERSION }} `
             -o dist/standalone
           Compress-Archive -Path dist/standalone/MediaPill.exe -DestinationPath MediaPill-win-x64-standalone.zip -Force
 

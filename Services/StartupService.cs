@@ -52,8 +52,9 @@ internal static class StartupService
 
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            Log.Error($"Could not {(enable ? "enable" : "disable")} start with Windows", ex);
             return false;
         }
     }

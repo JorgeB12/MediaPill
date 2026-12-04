@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <!-- Pure logic files are linked directly so tests don't depend on WPF / WinRT. -->
+  <ItemGroup>
+    <Compile Include="..\..\Services\KnownApps.cs" Link="Linked\KnownApps.cs" />
+    <Compile Include="..\..\Services\SessionSelector.cs" Link="Linked\SessionSelector.cs" />
+    <Compile Include="..\..\Services\TimelineMath.cs" Link="Linked\TimelineMath.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+</Project>

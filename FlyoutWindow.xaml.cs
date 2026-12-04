@@ -234,24 +234,14 @@ public partial class FlyoutWindow : Window
         SyncTimerState();
     }
 
-    private static double ComputeInstantPositionMs(MediaState state)
-    {
-        double pos = state.RawPositionMs;
-        if (state.IsPlaying && state.TimelineLastUpdated > DateTimeOffset.UnixEpoch)
-        {
-            double elapsedMs = (DateTimeOffset.UtcNow - state.TimelineLastUpdated).TotalMilliseconds;
-            if (elapsedMs > 0 && (state.DurationMs <= 0 || elapsedMs <= state.DurationMs))
-            {
-                pos += elapsedMs;
-            }
-        }
-        else if (state.PositionMs > pos)
-        {
-            pos = state.PositionMs;
-        }
-
-        return state.DurationMs > 0 ? Math.Clamp(pos, 0, state.DurationMs) : Math.Max(0, pos);
-    }
+    private static double ComputeInstantPositionMs(MediaState state) =>
+        TimelineMath.InstantPosition(
+            state.RawPositionMs,
+            state.PositionMs,
+            state.DurationMs,
+            state.TimelineLastUpdated,
+            state.IsPlaying,
+            DateTimeOffset.UtcNow);
 
     public void OpenAt(double leftDips, double taskbarTopDips)
     {
@@ -387,8 +377,9 @@ public partial class FlyoutWindow : Window
             FlyoutArtworkBorder.Background = brush;
             FlyoutArtworkFallback.Visibility = Visibility.Collapsed;
         }
-        catch
+        catch (Exception ex)
         {
+            Log.Warn("Could not decode album artwork", ex);
             _lastThumbnailRef = null;
             FlyoutArtworkBorder.Background = _themeService.Current.ArtFallbackBg;
             FlyoutArtworkFallback.Visibility = Visibility.Visible;

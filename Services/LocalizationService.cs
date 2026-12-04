@@ -69,6 +69,7 @@ public static class LocalizationService
     public static string ShowHide => IsSpanish ? "Mostrar / Ocultar" : "Show / Hide";
     public static string StartWithWindows => IsSpanish ? "Iniciar con Windows" : "Start with Windows";
     public static string Language => IsSpanish ? "Idioma" : "Language";
+    public static string OpenLogs => IsSpanish ? "Abrir registros" : "Open logs";
     public static string Exit => IsSpanish ? "Salir" : "Exit";
 
     public static string NoMediaPlaying => IsSpanish ? "Sin reproducción" : "No media playing";

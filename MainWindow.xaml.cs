@@ -403,8 +403,9 @@ public partial class MainWindow : Window
             TaskbarArtworkBorder.Background = brush;
             TaskbarArtworkFallback.Visibility = Visibility.Collapsed;
         }
-        catch
+        catch (Exception ex)
         {
+            Log.Warn("Could not decode album artwork", ex);
             _lastThumbnailRef = null;
             TaskbarArtworkBorder.Background = _themeService.Current.ArtFallbackBg;
             TaskbarArtworkFallback.Visibility = Visibility.Visible;

@@ -15,15 +15,21 @@
     <Product>MediaPill</Product>
     <Authors>JorgeB12</Authors>
     <Description>Native Windows 11 Fluent taskbar media widget powered by Windows GSMTC.</Description>
+    <!-- Local default; release builds override it from the git tag (-p:Version=x.y.z). -->
     <Version>1.0.0</Version>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>1.0.0.0</FileVersion>
     <ApplicationIcon>Assets\MediaPill.ico</ApplicationIcon>
 
     <!-- Single-file publish compatibility -->
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile Condition="'$(SelfContained)' == 'true'">true</EnableCompressionInSingleFile>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The test project lives inside this folder; keep its sources out of the app build. -->
+    <Compile Remove="tests/**" />
+    <None Remove="tests/**" />
+    <Page Remove="tests/**" />
+  </ItemGroup>
 
   <ItemGroup>
     <Resource Include="Assets\MediaPill.ico" />

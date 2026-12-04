@@ -8,7 +8,7 @@ namespace MediaPill;
 
 public partial class App : System.Windows.Application
 {
-    private const string SingleInstanceMutexName = @"Global\MediaPill_SingleInstance_Mutex";
+    private const string SingleInstanceMutexName = @"Local\MediaPill_SingleInstance_Mutex";
 
     private Mutex? _singleInstanceMutex;
     private bool _ownsMutex;
@@ -18,6 +18,7 @@ public partial class App : System.Windows.Application
     private Forms.ToolStripMenuItem? _languageMenu;
     private Forms.ToolStripMenuItem? _langEnglishItem;
     private Forms.ToolStripMenuItem? _langSpanishItem;
+    private Forms.ToolStripMenuItem? _openLogsItem;
     private Forms.ToolStripMenuItem? _exitItem;
     private Icon? _appIcon;
     private MainWindow? _mainWindow;
@@ -27,6 +28,8 @@ public partial class App : System.Windows.Application
 
     protected override async void OnStartup(StartupEventArgs e)
     {
+        RegisterGlobalExceptionHandlers();
+
         _singleInstanceMutex = new Mutex(
             initiallyOwned: true,
             name: SingleInstanceMutexName,
@@ -50,7 +53,39 @@ public partial class App : System.Windows.Application
         _mainWindow.Show();
 
         SetupTrayIcon();
-        await _mediaService.StartAsync();
+        Log.Info($"MediaPill {typeof(App).Assembly.GetName().Version} started");
+
+        try
+        {
+            await _mediaService.StartAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Media service failed to start", ex);
+        }
+    }
+
+    private void RegisterGlobalExceptionHandlers()
+    {
+        // UI-thread exceptions (including those escaping async void event handlers):
+        // log and keep the widget alive instead of crashing silently.
+        DispatcherUnhandledException += (_, args) =>
+        {
+            Log.Error("Unhandled UI exception", args.Exception);
+            args.Handled = true;
+        };
+
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            Log.Error("Unobserved task exception", args.Exception);
+            args.SetObserved();
+        };
+
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            Log.Error($"Fatal unhandled exception (terminating={args.IsTerminating})",
+                args.ExceptionObject as Exception);
+        };
     }
 
     private void SetupTrayIcon()
@@ -88,6 +123,10 @@ public partial class App : System.Windows.Application
         _languageMenu.DropDownItems.Add(_langSpanishItem);
         menu.Items.Add(_languageMenu);
 
+        _openLogsItem = new Forms.ToolStripMenuItem(LocalizationService.OpenLogs);
+        _openLogsItem.Click += (_, _) => Log.OpenLogFolder();
+        menu.Items.Add(_openLogsItem);
+
         menu.Items.Add(new Forms.ToolStripSeparator());
 
         _exitItem = new Forms.ToolStripMenuItem(LocalizationService.Exit);
@@ -124,6 +163,7 @@ public partial class App : System.Windows.Application
         if (_showHideItem is not null) _showHideItem.Text = LocalizationService.ShowHide;
         if (_startupItem is not null) _startupItem.Text = LocalizationService.StartWithWindows;
         if (_languageMenu is not null) _languageMenu.Text = LocalizationService.Language;
+        if (_openLogsItem is not null) _openLogsItem.Text = LocalizationService.OpenLogs;
         if (_exitItem is not null) _exitItem.Text = LocalizationService.Exit;
 
         bool isSpanish = LocalizationService.CurrentLanguage == AppLanguage.Spanish;
@@ -166,6 +206,7 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        if (_ownsMutex) Log.Info("MediaPill exiting");
         LocalizationService.LanguageChanged -= OnLanguageChanged;
 
         if (_trayIcon is not null)
