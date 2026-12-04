@@ -54,6 +54,13 @@ jobs:
             -o dist/standalone
           Compress-Archive -Path dist/standalone/MediaPill.exe -DestinationPath MediaPill-win-x64-standalone.zip -Force
 
+      - name: Compute SHA-256 checksums (for winget / Scoop manifests)
+        run: |
+          Get-FileHash MediaPill-win-x64-*.zip -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } |
+            Out-File SHA256SUMS.txt -Encoding ascii
+          Get-Content SHA256SUMS.txt
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -61,3 +68,4 @@ jobs:
           files: |
             MediaPill-win-x64-portable.zip
             MediaPill-win-x64-standalone.zip
+            SHA256SUMS.txt
