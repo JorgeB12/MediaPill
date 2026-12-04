@@ -14,6 +14,11 @@ public static class ArtworkColor
     /// Returns the dominant saturated color in <paramref name="bgra"/> (4 bytes per pixel),
     /// or null when the artwork is essentially grayscale (then the system accent should be used).
     /// </summary>
+    /// <summary>Stand-in for black-and-white artwork; <see cref="ForTheme"/> turns it into a neutral tint.</summary>
+    public static readonly (byte R, byte G, byte B) Monochrome = (128, 128, 128);
+
+    public static (byte R, byte G, byte B)? Dominant(byte[] bgra) => Dominant(bgra.AsSpan());
+
     public static (byte R, byte G, byte B)? Dominant(ReadOnlySpan<byte> bgra)
     {
         Span<double> weight = stackalloc double[HueBuckets];
@@ -59,6 +64,14 @@ public static class ArtworkColor
     /// </summary>
     public static (byte R, byte G, byte B) ForTheme((byte R, byte G, byte B) color, bool isLightTheme)
     {
+        // Gray input (black-and-white artwork): a neutral accent, near-white on dark, charcoal on light,
+        // instead of inventing a hue
+        if (ToHsv(color.R, color.G, color.B).S < 0.08)
+        {
+            byte v = isLightTheme ? (byte)56 : (byte)232;
+            return (v, v, v);
+        }
+
         var (h, s, l) = ToHsl(color.R, color.G, color.B);
         s = Math.Clamp(s * 1.15, 0.35, 0.95);
         l = isLightTheme ? Math.Clamp(l, 0.30, 0.45) : Math.Clamp(l, 0.60, 0.75);

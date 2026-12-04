@@ -64,6 +64,15 @@ public class ArtworkColorTests
     }
 
     [Theory]
+    [InlineData(false, 232)]
+    [InlineData(true, 56)]
+    public void ForTheme_gives_monochrome_artwork_a_neutral_tint(bool light, byte expected)
+    {
+        Assert.Equal((expected, expected, expected), ArtworkColor.ForTheme(ArtworkColor.Monochrome, light));
+        Assert.Equal((expected, expected, expected), ArtworkColor.ForTheme((30, 30, 32), light));
+    }
+
+    [Theory]
     [InlineData(255, 0, 0, 0)]
     [InlineData(0, 255, 0, 120)]
     [InlineData(0, 0, 255, 240)]

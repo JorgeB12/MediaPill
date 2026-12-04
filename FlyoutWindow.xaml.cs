@@ -448,7 +448,7 @@ public partial class FlyoutWindow : Window
             int stride = bgra.PixelWidth * 4;
             var pixels = new byte[stride * bgra.PixelHeight];
             bgra.CopyPixels(pixels, stride, 0);
-            return ArtworkColor.Dominant(pixels);
+            return ArtworkColor.Dominant(pixels) ?? ArtworkColor.Monochrome;
         }
         catch (Exception ex)
         {

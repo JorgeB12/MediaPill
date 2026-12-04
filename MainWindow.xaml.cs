@@ -631,6 +631,8 @@ public partial class MainWindow : Window
             TaskbarPill.Opacity = _isTaskbarHovered ? 0.85 : 0.45;
             TaskbarMetaPanel.Visibility = Visibility.Collapsed;
             TaskbarPlayButton.Visibility = Visibility.Collapsed;
+            TaskbarPrevButton.Visibility = Visibility.Collapsed;
+            TaskbarNextButton.Visibility = Visibility.Collapsed;
         }
         else
         {
@@ -638,6 +640,9 @@ public partial class MainWindow : Window
             TaskbarPill.Opacity = 1.0;
             TaskbarMetaPanel.Visibility = Visibility.Visible;
             TaskbarPlayButton.Visibility = Visibility.Visible;
+            var transport = _isTaskbarHovered ? Visibility.Visible : Visibility.Collapsed;
+            TaskbarPrevButton.Visibility = transport;
+            TaskbarNextButton.Visibility = transport;
         }
     }
 
@@ -645,7 +650,8 @@ public partial class MainWindow : Window
     {
         _isTaskbarHovered = true;
         UpdateVisualState();
-        StartTitleMarquee();
+        // Prev/Next just appeared and narrowed the title column: measure after layout
+        Dispatcher.BeginInvoke(() => { if (_isTaskbarHovered) StartTitleMarquee(); }, DispatcherPriority.Loaded);
     }
 
     private void TaskbarPill_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
@@ -787,6 +793,18 @@ public partial class MainWindow : Window
             source = VisualTreeHelper.GetParent(source);
         }
         return false;
+    }
+
+    private async void PrevButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_state.HasSession) return;
+        await _mediaService.PreviousAsync();
+    }
+
+    private async void NextButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_state.HasSession) return;
+        await _mediaService.NextAsync();
     }
 
     private async void PlayPauseButton_Click(object sender, RoutedEventArgs e)
