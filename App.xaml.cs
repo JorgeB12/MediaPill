@@ -19,9 +19,13 @@ public partial class App : System.Windows.Application
     private Forms.ToolStripMenuItem? _langEnglishItem;
     private Forms.ToolStripMenuItem? _langSpanishItem;
     private Forms.ToolStripMenuItem? _openLogsItem;
+    private Forms.ToolStripMenuItem? _settingsItem;
     private Forms.ToolStripMenuItem? _exitItem;
     private Icon? _appIcon;
     private MainWindow? _mainWindow;
+    private readonly List<MainWindow> _secondaryWindows = new();
+    private SettingsWindow? _settingsWindow;
+    private string? _pendingUpdateUrl;
     private FlyoutWindow? _flyoutWindow;
     private MediaService? _mediaService;
     private ThemeService? _themeService;
@@ -49,10 +53,23 @@ public partial class App : System.Windows.Application
         _themeService = new ThemeService();
         _mediaService = new MediaService();
         _flyoutWindow = new FlyoutWindow(_mediaService, _themeService);
+        _mediaService.PriorityAppKey = SettingsService.Current.PriorityApp;
+        SettingsService.Changed += OnSettingsChanged;
+
         _mainWindow = new MainWindow(_mediaService, _themeService, _flyoutWindow);
+        _mainWindow.TaskbarRecreated += SyncSecondaryPills;
         _mainWindow.Show();
 
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+
         SetupTrayIcon();
+        SyncSecondaryPills();
+        _ = CheckForUpdatesOnStartupAsync();
+
+        if (e.Args.Any(a => string.Equals(a, "--settings", StringComparison.OrdinalIgnoreCase)))
+        {
+            OpenSettings();
+        }
         Log.Info($"MediaPill {typeof(App).Assembly.GetName().Version} started");
 
         try
@@ -63,6 +80,118 @@ public partial class App : System.Windows.Application
         {
             Log.Error("Media service failed to start", ex);
         }
+    }
+
+    private void OnSettingsChanged(AppSettings previous, AppSettings next)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (previous.PriorityApp != next.PriorityApp && _mediaService is not null)
+            {
+                _mediaService.PriorityAppKey = next.PriorityApp;
+                _ = _mediaService.RefreshAsync();
+            }
+
+            if (previous.ShowOnAllTaskbars != next.ShowOnAllTaskbars)
+            {
+                SyncSecondaryPills();
+            }
+        });
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        // Explorer creates/destroys secondary taskbars a moment after the display change
+        Dispatcher.BeginInvoke(async () =>
+        {
+            await Task.Delay(1500);
+            SyncSecondaryPills();
+        });
+    }
+
+    /// <summary>
+    /// Keeps one pill per secondary-monitor taskbar (Shell_SecondaryTrayWnd) when "Show on all taskbars"
+    /// is enabled; closes pills whose taskbar disappeared.
+    /// </summary>
+    private void SyncSecondaryPills()
+    {
+        if (_mediaService is null || _themeService is null || _flyoutWindow is null || _mainWindow is null) return;
+
+        var wanted = SettingsService.Current.ShowOnAllTaskbars
+            ? TaskbarHelper.GetSecondaryTaskbarHandles()
+            : new List<IntPtr>();
+
+        foreach (var window in _secondaryWindows.ToList())
+        {
+            if (!wanted.Contains(window.SecondaryTaskbarHandle))
+            {
+                window.Close();
+                _secondaryWindows.Remove(window);
+            }
+        }
+
+        foreach (var hwnd in wanted)
+        {
+            if (_secondaryWindows.Any(w => w.SecondaryTaskbarHandle == hwnd)) continue;
+
+            var pill = new MainWindow(_mediaService, _themeService, _flyoutWindow, hwnd);
+            if (_mainWindow.IsHiddenByUser)
+            {
+                pill.SetUserHidden(true);
+            }
+            else
+            {
+                pill.Show();
+            }
+            _secondaryWindows.Add(pill);
+        }
+
+        if (wanted.Count > 0 || _secondaryWindows.Count > 0)
+        {
+            Log.Info($"Secondary taskbar pills: {_secondaryWindows.Count}");
+        }
+    }
+
+    private void OpenSettings()
+    {
+        if (_themeService is null) return;
+
+        if (_settingsWindow is null)
+        {
+            _settingsWindow = new SettingsWindow(_themeService);
+            _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+            _settingsWindow.Show();
+        }
+
+        if (_settingsWindow.WindowState == WindowState.Minimized)
+        {
+            _settingsWindow.WindowState = WindowState.Normal;
+        }
+        _settingsWindow.Activate();
+    }
+
+    private async Task CheckForUpdatesOnStartupAsync()
+    {
+        var settings = SettingsService.Current;
+        if (!settings.CheckForUpdates || DateTimeOffset.UtcNow - settings.LastUpdateCheck < TimeSpan.FromDays(1))
+        {
+            return;
+        }
+
+        // Don't compete with startup work (or a fresh logon's network setup)
+        await Task.Delay(TimeSpan.FromSeconds(45));
+
+        var update = await UpdateService.CheckAsync();
+        SettingsService.Update(x => x with { LastUpdateCheck = DateTimeOffset.UtcNow });
+        if (update is null || _trayIcon is null) return;
+
+        Log.Info($"Update available: {update.Tag}");
+        _pendingUpdateUrl = update.Url;
+        _trayIcon.ShowBalloonTip(
+            8000,
+            LocalizationService.UpdateAvailableTitle,
+            LocalizationService.UpdateAvailableBody(update.Version.ToString(3)),
+            Forms.ToolTipIcon.Info);
     }
 
     private void RegisterGlobalExceptionHandlers()
@@ -93,6 +222,12 @@ public partial class App : System.Windows.Application
         _appIcon = LoadAppIcon();
 
         var menu = new Forms.ContextMenuStrip();
+
+        _settingsItem = new Forms.ToolStripMenuItem(LocalizationService.Settings);
+        _settingsItem.Font = new Font(_settingsItem.Font, System.Drawing.FontStyle.Bold);
+        _settingsItem.Click += (_, _) => OpenSettings();
+        menu.Items.Add(_settingsItem);
+        menu.Items.Add(new Forms.ToolStripSeparator());
 
         _showHideItem = new Forms.ToolStripMenuItem(LocalizationService.ShowHide);
         _showHideItem.Click += (_, _) => ToggleWindowVisibility();
@@ -133,6 +268,12 @@ public partial class App : System.Windows.Application
         _exitItem.Click += (_, _) => Shutdown();
         menu.Items.Add(_exitItem);
 
+        // Start with Windows can also be toggled from the settings window; re-read it on open
+        menu.Opening += (_, _) =>
+        {
+            if (_startupItem is not null) _startupItem.Checked = StartupService.IsEnabled();
+        };
+
         UpdateTrayLocalization();
         LocalizationService.LanguageChanged += OnLanguageChanged;
 
@@ -142,6 +283,15 @@ public partial class App : System.Windows.Application
             Text = "MediaPill",
             Visible = true,
             ContextMenuStrip = menu
+        };
+
+        _trayIcon.BalloonTipClicked += (_, _) =>
+        {
+            if (_pendingUpdateUrl is not null) UpdateService.OpenInBrowser(_pendingUpdateUrl);
+        };
+        _trayIcon.MouseDoubleClick += (_, args) =>
+        {
+            if (args.Button == Forms.MouseButtons.Left) OpenSettings();
         };
 
         _trayIcon.MouseClick += (_, args) =>
@@ -163,6 +313,7 @@ public partial class App : System.Windows.Application
         if (_showHideItem is not null) _showHideItem.Text = LocalizationService.ShowHide;
         if (_startupItem is not null) _startupItem.Text = LocalizationService.StartWithWindows;
         if (_languageMenu is not null) _languageMenu.Text = LocalizationService.Language;
+        if (_settingsItem is not null) _settingsItem.Text = LocalizationService.Settings;
         if (_openLogsItem is not null) _openLogsItem.Text = LocalizationService.OpenLogs;
         if (_exitItem is not null) _exitItem.Text = LocalizationService.Exit;
 
@@ -174,7 +325,12 @@ public partial class App : System.Windows.Application
     private void ToggleWindowVisibility()
     {
         if (_mainWindow is null) return;
-        _mainWindow.SetUserHidden(!_mainWindow.IsHiddenByUser);
+        bool hide = !_mainWindow.IsHiddenByUser;
+        _mainWindow.SetUserHidden(hide);
+        foreach (var pill in _secondaryWindows)
+        {
+            pill.SetUserHidden(hide);
+        }
     }
 
     private static Icon LoadAppIcon()
@@ -208,6 +364,12 @@ public partial class App : System.Windows.Application
     {
         if (_ownsMutex) Log.Info("MediaPill exiting");
         LocalizationService.LanguageChanged -= OnLanguageChanged;
+        SettingsService.Changed -= OnSettingsChanged;
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+
+        _settingsWindow?.Close();
+        foreach (var pill in _secondaryWindows) pill.Close();
+        _secondaryWindows.Clear();
 
         if (_trayIcon is not null)
         {

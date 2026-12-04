@@ -14,8 +14,20 @@ namespace MediaPill;
 
 public partial class MainWindow : Window
 {
-    private const double ActiveTaskbarWidth = 236.0;
     private const double IdleTaskbarWidth = 42.0;
+    private const double WindowHorizontalPadding = 8.0;
+    private const int FlyoutHotkeyId = 0x4D50; // "MP"
+
+    /// <summary>Candidate shortcuts, tried in order until one is free on this machine.</summary>
+    private static readonly (uint Modifiers, uint Vk, string Label)[] HotkeyCandidates =
+    {
+        (NativeMethods.ModWin | NativeMethods.ModAlt, 0x4D, "Win + Alt + M"),
+        (NativeMethods.ModWin | NativeMethods.ModAlt, 0x50, "Win + Alt + P"),
+        (NativeMethods.ModControl | NativeMethods.ModShift | NativeMethods.ModAlt, 0x4D, "Ctrl + Shift + Alt + M"),
+    };
+
+    /// <summary>Label of the shortcut actually registered, or null if none could be (shown in Settings).</summary>
+    public static string? ActiveHotkeyLabel { get; private set; }
     private const float VolumeStep = 0.04f;
 
     private static readonly SolidColorBrush TransparentHitBrush =
@@ -33,6 +45,8 @@ public partial class MainWindow : Window
     private uint _taskbarCreatedMsg;
     private IntPtr _foregroundHook = IntPtr.Zero;
     private IntPtr _ownerTaskbarHwnd = IntPtr.Zero;
+    private readonly IntPtr _secondaryTaskbarHwnd;
+    private bool _hotkeyRegistered;
 
     private MediaState _state = MediaState.Empty;
     private string _islandTrackKey = string.Empty;
@@ -46,9 +60,25 @@ public partial class MainWindow : Window
 
     public bool IsHiddenByUser => _hiddenByUser;
 
-    public MainWindow(MediaService mediaService, ThemeService themeService, FlyoutWindow flyoutWindow)
+    /// <summary>Raised by the primary pill after explorer.exe restarts (taskbars were recreated).</summary>
+    public event Action? TaskbarRecreated;
+
+    /// <summary>True for the pill on the main taskbar; false for pills on secondary monitors.</summary>
+    public bool IsPrimary => _secondaryTaskbarHwnd == IntPtr.Zero;
+
+    public IntPtr SecondaryTaskbarHandle => _secondaryTaskbarHwnd;
+
+    private static double ActiveTaskbarWidth => SettingsService.Current.PillWidth;
+
+    public MainWindow(
+        MediaService mediaService,
+        ThemeService themeService,
+        FlyoutWindow flyoutWindow,
+        IntPtr secondaryTaskbarHwnd = default)
     {
         InitializeComponent();
+
+        _secondaryTaskbarHwnd = secondaryTaskbarHwnd;
 
         _mediaService = mediaService;
         _themeService = themeService;
@@ -58,6 +88,7 @@ public partial class MainWindow : Window
         _themeService.ThemeChanged += OnThemeChanged;
         _flyoutWindow.FlyoutClosed += OnFlyoutClosed;
         LocalizationService.LanguageChanged += OnLanguageChanged;
+        SettingsService.Changed += OnSettingsChanged;
 
         // Timer de un solo disparo (detenido en reposo) para mostrar brevemente el ícono de siguiente al clic derecho
         _skipFlashTimer = new DispatcherTimer
@@ -93,6 +124,7 @@ public partial class MainWindow : Window
             _hwndSource?.AddHook(WndProc);
 
             AttachToTaskbarPosition();
+            UpdateHotkeyRegistration();
 
             _foregroundHook = NativeMethods.SetWinEventHook(
                 NativeMethods.EventSystemForeground,
@@ -119,6 +151,11 @@ public partial class MainWindow : Window
             _skipFlashTimer.Stop();
             _volumeFlashTimer.Stop();
             _islandWindow.Close();
+            if (_hotkeyRegistered)
+            {
+                NativeMethods.UnregisterHotKey(new WindowInteropHelper(this).Handle, FlyoutHotkeyId);
+                _hotkeyRegistered = false;
+            }
             _hwndSource?.RemoveHook(WndProc);
             if (_foregroundHook != IntPtr.Zero)
             {
@@ -130,10 +167,84 @@ public partial class MainWindow : Window
             _themeService.ThemeChanged -= OnThemeChanged;
             _flyoutWindow.FlyoutClosed -= OnFlyoutClosed;
             LocalizationService.LanguageChanged -= OnLanguageChanged;
+            SettingsService.Changed -= OnSettingsChanged;
         };
 
         ApplyTheme(_themeService.Current);
         ApplyLocalization();
+    }
+
+    private void OnSettingsChanged(AppSettings previous, AppSettings next)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            UpdateVisualState();
+            if (previous.PillWidth != next.PillWidth || previous.HideWhenNoMedia != next.HideWhenNoMedia)
+            {
+                AttachToTaskbarPosition();
+            }
+            if (previous.HotkeyEnabled != next.HotkeyEnabled)
+            {
+                UpdateHotkeyRegistration();
+            }
+            if (!next.TitleMarquee)
+            {
+                StopTitleMarquee();
+            }
+        });
+    }
+
+    /// <summary>Win + Alt + M toggles the flyout. Only the primary pill owns the hotkey.</summary>
+    private void UpdateHotkeyRegistration()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero || !IsPrimary) return;
+
+        bool want = SettingsService.Current.HotkeyEnabled;
+        if (want && !_hotkeyRegistered)
+        {
+            foreach (var (mods, vk, label) in HotkeyCandidates)
+            {
+                if (NativeMethods.RegisterHotKey(hwnd, FlyoutHotkeyId, mods | NativeMethods.ModNoRepeat, vk))
+                {
+                    _hotkeyRegistered = true;
+                    ActiveHotkeyLabel = label;
+                    Log.Info($"Flyout hotkey registered: {label}");
+                    break;
+                }
+            }
+
+            if (!_hotkeyRegistered)
+            {
+                ActiveHotkeyLabel = null;
+                Log.Warn("Could not register any flyout hotkey; all candidates are owned by other apps");
+            }
+        }
+        else if (!want && _hotkeyRegistered)
+        {
+            NativeMethods.UnregisterHotKey(hwnd, FlyoutHotkeyId);
+            _hotkeyRegistered = false;
+            ActiveHotkeyLabel = null;
+        }
+    }
+
+    /// <summary>Opens the flyout anchored to this pill, or closes it if open.</summary>
+    public void ToggleFlyout()
+    {
+        if (!_state.HasSession) return;
+
+        if (_flyoutWindow.IsVisible)
+        {
+            _flyoutWindow.CloseFlyout();
+        }
+        else
+        {
+            _islandWindow.HideNow();
+            _flyoutWindow.UpdateMedia(_state, forceResync: true);
+            _flyoutWindow.OpenAt(Left, _lastTaskbarTopDips, CurrentWorkArea());
+        }
+
+        UpdateVisualState();
     }
 
     private void OnLanguageChanged(AppLanguage _)
@@ -178,9 +289,20 @@ public partial class MainWindow : Window
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
+        if (msg == NativeMethods.WmHotkey && wParam.ToInt32() == FlyoutHotkeyId)
+        {
+            handled = true;
+            Dispatcher.BeginInvoke(ToggleFlyout);
+            return IntPtr.Zero;
+        }
+
         if (_taskbarCreatedMsg != 0 && (uint)msg == _taskbarCreatedMsg)
         {
             _ownerTaskbarHwnd = IntPtr.Zero;
+            if (IsPrimary)
+            {
+                Dispatcher.BeginInvoke(() => TaskbarRecreated?.Invoke(), DispatcherPriority.Background);
+            }
             Dispatcher.BeginInvoke(() =>
             {
                 AttachToTaskbarPosition();
@@ -241,7 +363,7 @@ public partial class MainWindow : Window
         if (_hiddenByUser) return;
 
         var selfHwnd = new WindowInteropHelper(this).Handle;
-        var taskbarHwnd = TaskbarHelper.GetTaskbarHandle();
+        var taskbarHwnd = GetTaskbarHandle();
         bool isFullscreen = TaskbarHelper.IsFullscreenAppActive(selfHwnd, taskbarHwnd);
 
         if (isFullscreen && !_hiddenByFullscreen)
@@ -292,10 +414,16 @@ public partial class MainWindow : Window
             NativeMethods.SwpNoMove | NativeMethods.SwpNoSize | NativeMethods.SwpNoActivate);
     }
 
+    private IntPtr GetTaskbarHandle()
+    {
+        if (IsPrimary) return TaskbarHelper.GetTaskbarHandle();
+        return NativeMethods.IsWindow(_secondaryTaskbarHwnd) ? _secondaryTaskbarHwnd : IntPtr.Zero;
+    }
+
     public void AttachToTaskbarPosition()
     {
         var hwnd = new WindowInteropHelper(this).Handle;
-        var taskbarHwnd = TaskbarHelper.GetTaskbarHandle();
+        var taskbarHwnd = GetTaskbarHandle();
 
         if (hwnd != IntPtr.Zero && taskbarHwnd != IntPtr.Zero && taskbarHwnd != _ownerTaskbarHwnd)
         {
@@ -314,12 +442,15 @@ public partial class MainWindow : Window
             double widgetWidth = _state.HasSession ? ActiveTaskbarWidth : IdleTaskbarWidth;
 
             Height = tbHeight;
-            Left = TaskbarHelper.CalculateSafeLeftDips(taskbarHwnd, tbRect, scaleX, widgetWidth);
+            Width = widgetWidth + WindowHorizontalPadding;
+            Left = TaskbarHelper.CalculateSafeLeftDips(taskbarHwnd, tbRect, scaleX, widgetWidth, IsPrimary);
             Top = tbTop;
             _lastTaskbarTopDips = tbTop;
+            Log.Debug($"Attached (primary={IsPrimary}) tb=[{tbRect.Left},{tbRect.Top},{tbRect.Right},{tbRect.Bottom}] scale={scaleX:0.###} -> L={Left:0.#} T={Top:0.#} W={Width:0.#} H={Height:0.#}");
         }
         else
         {
+            Log.Warn($"Taskbar not found (primary={IsPrimary}, taskbar=0x{taskbarHwnd.ToInt64():X}); using fallback position");
             Height = 48.0;
             Left = 8.0;
             Top = SystemParameters.PrimaryScreenHeight - Height;
@@ -357,7 +488,8 @@ public partial class MainWindow : Window
 
         UpdateVisualState();
 
-        if (sessionPresenceChanged && !TaskbarHelper.IsTaskbarCentered())
+        // The window width follows the pill (idle vs. active), so re-attach whenever presence flips
+        if (sessionPresenceChanged)
         {
             AttachToTaskbarPosition();
         }
@@ -383,7 +515,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (firstTrack || forceResync || !SettingsService.Current.IslandOnTrackChange ||
+        if (firstTrack || forceResync || !IsPrimary || !SettingsService.Current.IslandOnTrackChange ||
             _flyoutWindow.IsVisible || !IsVisible)
         {
             return;
@@ -520,6 +652,10 @@ public partial class MainWindow : Window
         TaskbarPill.Background = highlight ? palette.TaskbarHoverBg : TransparentHitBrush;
         TaskbarPill.BorderBrush = highlight ? palette.TaskbarHoverBorder : System.Windows.Media.Brushes.Transparent;
 
+        TaskbarPill.Visibility = !_state.HasSession && SettingsService.Current.HideWhenNoMedia
+            ? Visibility.Hidden
+            : Visibility.Visible;
+
         if (!_state.HasSession)
         {
             TaskbarPill.Width = IdleTaskbarWidth;
@@ -596,11 +732,28 @@ public partial class MainWindow : Window
     {
         if (!_state.HasSession) return;
 
-        // Clic central (rueda) -> Play / Pausa directo sin abrir la tarjeta
+        // Middle click (wheel button) -> configurable action, Play / Pause by default
         if (e.ChangedButton == MouseButton.Middle)
         {
             e.Handled = true;
-            await _mediaService.PlayPauseAsync();
+            await RunClickActionAsync(SettingsService.Current.MiddleClickAction);
+        }
+    }
+
+    private async Task RunClickActionAsync(PillClickAction action)
+    {
+        switch (action)
+        {
+            case PillClickAction.PlayPause:
+                await _mediaService.PlayPauseAsync();
+                break;
+            case PillClickAction.Next:
+                FlashNextIcon();
+                await _mediaService.NextAsync();
+                break;
+            case PillClickAction.Previous:
+                await _mediaService.PreviousAsync();
+                break;
         }
     }
 
@@ -608,10 +761,10 @@ public partial class MainWindow : Window
     {
         if (!_state.HasSession) return;
 
-        // Clic derecho -> Siguiente canción directo con feedback visual breve del ícono >|
+        // Right click -> configurable action, Next track (with a brief >| flash) by default
+        if (SettingsService.Current.RightClickAction == PillClickAction.None) return;
         e.Handled = true;
-        FlashNextIcon();
-        await _mediaService.NextAsync();
+        await RunClickActionAsync(SettingsService.Current.RightClickAction);
     }
 
     private void TaskbarPill_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -649,8 +802,9 @@ public partial class MainWindow : Window
         }
         else
         {
+            _islandWindow.HideNow();
             _flyoutWindow.UpdateMedia(_state, forceResync: true);
-            _flyoutWindow.OpenAt(Left, _lastTaskbarTopDips);
+            _flyoutWindow.OpenAt(Left, _lastTaskbarTopDips, CurrentWorkArea());
         }
 
         UpdateVisualState();

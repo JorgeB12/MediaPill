@@ -69,6 +69,13 @@ public static class LocalizationService
     public static string ShowHide => IsSpanish ? "Mostrar / Ocultar" : "Show / Hide";
     public static string StartWithWindows => IsSpanish ? "Iniciar con Windows" : "Start with Windows";
     public static string Language => IsSpanish ? "Idioma" : "Language";
+    /// <summary>Inline translation helper for one-off UI strings.</summary>
+    public static string T(string english, string spanish) => IsSpanish ? spanish : english;
+
+    public static string Settings => IsSpanish ? "Configuración…" : "Settings…";
+    public static string UpdateAvailableTitle => IsSpanish ? "Actualización disponible" : "Update available";
+    public static string UpdateAvailableBody(string version) =>
+        IsSpanish ? $"MediaPill {version} está disponible. Haz clic para descargarla." : $"MediaPill {version} is available. Click to download it.";
     public static string OpenLogs => IsSpanish ? "Abrir registros" : "Open logs";
     public static string Exit => IsSpanish ? "Salir" : "Exit";
 

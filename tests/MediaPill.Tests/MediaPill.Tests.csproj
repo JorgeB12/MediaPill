@@ -13,6 +13,8 @@
     <Compile Include="..\..\Services\SessionSelector.cs" Link="Linked\SessionSelector.cs" />
     <Compile Include="..\..\Services\TimelineMath.cs" Link="Linked\TimelineMath.cs" />
     <Compile Include="..\..\Services\ArtworkColor.cs" Link="Linked\ArtworkColor.cs" />
+    <Compile Include="..\..\Services\UpdateService.cs" Link="Linked\UpdateService.cs" />
+    <Compile Include="..\..\Services\Log.cs" Link="Linked\Log.cs" />
   </ItemGroup>
 
   <ItemGroup>

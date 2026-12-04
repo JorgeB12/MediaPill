@@ -22,6 +22,18 @@ internal static class TaskbarHelper
     public static IntPtr GetTaskbarHandle() =>
         NativeMethods.FindWindow("Shell_TrayWnd", null);
 
+    /// <summary>Taskbars of secondary monitors (one Shell_SecondaryTrayWnd per extra display).</summary>
+    public static List<IntPtr> GetSecondaryTaskbarHandles()
+    {
+        var result = new List<IntPtr>();
+        IntPtr hwnd = IntPtr.Zero;
+        while ((hwnd = NativeMethods.FindWindowEx(IntPtr.Zero, hwnd, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero)
+        {
+            if (NativeMethods.IsWindowVisible(hwnd)) result.Add(hwnd);
+        }
+        return result;
+    }
+
     /// <summary>
     /// Retorna true si la barra de tareas de Windows 11 está centrada (TaskbarAl == 1 o ausente).
     /// </summary>
@@ -66,10 +78,19 @@ internal static class TaskbarHelper
         IntPtr taskbarHwnd,
         NativeMethods.Rect taskbarRect,
         double scaleX,
-        double widgetWidthDips)
+        double widgetWidthDips,
+        bool isPrimary = true)
     {
         double tbLeft = taskbarRect.Left * scaleX;
         double tbRight = taskbarRect.Right * scaleX;
+
+        if (!isPrimary)
+        {
+            // Secondary taskbars have no Widgets button or tray: left edge when centered,
+            // otherwise just left of the clock area on the right.
+            if (IsTaskbarCentered()) return tbLeft + 8.0;
+            return Math.Max(tbLeft + 8.0, tbRight - widgetWidthDips - 150.0);
+        }
 
         if (IsTaskbarCentered())
         {

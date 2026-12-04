@@ -39,6 +39,11 @@ A minimalist, native **Windows 11 Fluent** media widget embedded directly on the
 * **Shuffle & Repeat:** Shuffle and repeat (off → all → one) buttons appear in the flyout for apps that expose them through GSMTC (e.g. Spotify), highlighted with the accent color when active.
 * **Reliable Previous Track:** Automatically falls back to `VK_MEDIA_PREV_TRACK` when Apple Music reports `IsPreviousEnabled = False`.
 
+### Settings
+* **Fluent Settings Window** (System Tray → **Settings…**, double-click the tray icon, or run `MediaPill.exe --settings`) with Mica backdrop: start with Windows, language, keyboard shortcut, pill width, hide when idle, show on all taskbars, middle/right-click actions, island, artwork accent, scrolling titles, preferred app (None / Apple Music / Spotify) and update checks. Stored in `%LocalAppData%\MediaPill\settings.json`.
+* **Multi-Monitor:** Optionally adds a pill to every secondary taskbar (`Shell_SecondaryTrayWnd`), kept in sync on display changes and Explorer restarts.
+* **Update Notifications:** Checks GitHub Releases at most once a day and shows a tray notification when a newer version is available.
+
 ### Efficiency & System Tray
 * **0% Idle CPU:** All timers stop completely while the flyout is closed or playback is paused; opening the flyout computes the exact position instantaneously via `RawPositionMs + (UtcNow - TimelineLastUpdated)`.
 * **Single-Instance Guard:** Uses a per-session `Mutex` (`Local\MediaPill_SingleInstance_Mutex`) to prevent duplicate windows or tray icons, while still allowing each signed-in Windows user (Fast User Switching) to run their own copy.
@@ -53,10 +58,12 @@ A minimalist, native **Windows 11 Fluent** media widget embedded directly on the
 | Action | Behavior |
 | --- | --- |
 | **Left click** on taskbar widget | Toggle the Fluent flyout card |
-| **Middle click (wheel)** on taskbar widget | Quick **Play / Pause** without opening the flyout |
+| **Middle click (wheel)** on taskbar widget | Quick **Play / Pause** without opening the flyout (configurable) |
 | **Scroll wheel** over taskbar widget | Change the **volume of the playing app** (per-app, like the Volume Mixer; shows `Volume NN%` briefly). Falls back to system volume if the app has no audio session |
-| **Right click** on taskbar widget | Skip to **Next track** (briefly flashes `>|`) |
+| **Right click** on taskbar widget | Skip to **Next track** (briefly flashes `>|`; configurable) |
 | **Click artwork or title** inside the flyout | Bring the source media application to the foreground |
+| **Win + Alt + M** (or **Win + Alt + P** / **Ctrl + Shift + Alt + M** if taken) | Open / close the flyout from anywhere; the active shortcut is shown in Settings |
+| **Double-click** on System Tray icon | Open **Settings** |
 | **Left click** on System Tray icon | Show / Hide the taskbar widget |
 | **Right click** on System Tray icon | Menu with **Show / Hide**, **Start with Windows**, **Language** (`English` / `Español`), **Open logs**, and **Exit** |
 

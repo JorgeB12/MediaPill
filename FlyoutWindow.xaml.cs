@@ -269,7 +269,7 @@ public partial class FlyoutWindow : Window
             state.IsPlaying,
             DateTimeOffset.UtcNow);
 
-    public void OpenAt(double leftDips, double taskbarTopDips)
+    public void OpenAt(double leftDips, double taskbarTopDips, Rect workArea)
     {
         if (!_state.HasSession) return;
 
@@ -282,8 +282,10 @@ public partial class FlyoutWindow : Window
 
         Height = _state.SessionCount > 1 ? MultiSessionHeight : SingleSessionHeight;
 
-        double maxLeft = Math.Max(8.0, SystemParameters.PrimaryScreenWidth - Width - 8.0);
-        Left = Math.Clamp(_anchorLeftDips, 8.0, maxLeft);
+        // Keep the card on the monitor of the pill that opened it
+        double minLeft = workArea.Left + 8.0;
+        double maxLeft = Math.Max(minLeft, workArea.Right - Width - 8.0);
+        Left = Math.Clamp(_anchorLeftDips, minLeft, maxLeft);
         Top = Math.Max(8.0, _anchorTaskbarTopDips - Height - 10.0);
 
         ContentRoot.Opacity = 0;
