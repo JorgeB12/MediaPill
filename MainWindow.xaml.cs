@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private readonly MediaService _mediaService;
     private readonly ThemeService _themeService;
     private readonly FlyoutWindow _flyoutWindow;
+    private readonly IslandWindow _islandWindow = new();
     private readonly DispatcherTimer _skipFlashTimer;
     private readonly DispatcherTimer _volumeFlashTimer;
     private readonly NativeMethods.WinEventDelegate _winEventCallback;
@@ -34,6 +35,7 @@ public partial class MainWindow : Window
     private IntPtr _ownerTaskbarHwnd = IntPtr.Zero;
 
     private MediaState _state = MediaState.Empty;
+    private string _islandTrackKey = string.Empty;
     private byte[]? _lastThumbnailRef;
     private double _lastTaskbarTopDips;
     private bool _isTaskbarHovered;
@@ -116,6 +118,7 @@ public partial class MainWindow : Window
         {
             _skipFlashTimer.Stop();
             _volumeFlashTimer.Stop();
+            _islandWindow.Close();
             _hwndSource?.RemoveHook(WndProc);
             if (_foregroundHook != IntPtr.Zero)
             {
@@ -200,6 +203,7 @@ public partial class MainWindow : Window
         if (_hiddenByUser)
         {
             _flyoutWindow.CloseFlyout();
+            _islandWindow.HideNow();
             Hide();
         }
         else
@@ -244,6 +248,7 @@ public partial class MainWindow : Window
         {
             _hiddenByFullscreen = true;
             _flyoutWindow.CloseFlyout();
+            _islandWindow.HideNow();
             Hide();
         }
         else if (!isFullscreen && _hiddenByFullscreen)
@@ -348,6 +353,7 @@ public partial class MainWindow : Window
         UpdatePlaybackIcon();
 
         _flyoutWindow.UpdateMedia(_state, forceResync);
+        MaybeShowIsland(forceResync);
 
         UpdateVisualState();
 
@@ -355,6 +361,53 @@ public partial class MainWindow : Window
         {
             AttachToTaskbarPosition();
         }
+    }
+
+    /// <summary>
+    /// Pops the "Dynamic Island" when the track changes. Skipped on the first state after startup,
+    /// while the flyout is open (it already shows the track) and while the pill itself is hidden.
+    /// </summary>
+    private void MaybeShowIsland(bool forceResync)
+    {
+        string key = _state.HasSession && !string.IsNullOrWhiteSpace(_state.Title)
+            ? $"{_state.SourceAppId}{_state.Title}{_state.Artist}"
+            : string.Empty;
+
+        bool changed = key.Length > 0 && key != _islandTrackKey;
+        bool firstTrack = _islandTrackKey.Length == 0;
+        if (key.Length > 0) _islandTrackKey = key;
+
+        if (!changed)
+        {
+            _islandWindow.RefreshArtwork(_state);
+            return;
+        }
+
+        if (firstTrack || forceResync || !SettingsService.Current.IslandOnTrackChange ||
+            _flyoutWindow.IsVisible || !IsVisible)
+        {
+            return;
+        }
+
+        _islandWindow.ShowTrack(_state, Left, TaskbarPill.ActualWidth, _lastTaskbarTopDips, CurrentWorkArea());
+    }
+
+    /// <summary>Work area (DIPs) of the monitor hosting the pill.</summary>
+    private Rect CurrentWorkArea()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        var monitor = NativeMethods.MonitorFromWindow(hwnd, NativeMethods.MonitorDefaultToNearest);
+        var info = new NativeMethods.MonitorInfo { CbSize = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.MonitorInfo>() };
+        if (monitor != IntPtr.Zero && NativeMethods.GetMonitorInfo(monitor, ref info))
+        {
+            var source = PresentationSource.FromVisual(this);
+            double sx = source?.CompositionTarget?.TransformFromDevice.M11 ?? 1.0;
+            double sy = source?.CompositionTarget?.TransformFromDevice.M22 ?? 1.0;
+            var r = info.RcWork;
+            return new Rect(r.Left * sx, r.Top * sy, (r.Right - r.Left) * sx, (r.Bottom - r.Top) * sy);
+        }
+
+        return SystemParameters.WorkArea;
     }
 
     private void UpdateArtistLine()
