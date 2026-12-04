@@ -19,8 +19,8 @@ It has `checkver` / `autoupdate`, so it can also be added to a Scoop bucket
 `winget/manifests/j/JorgeB12/MediaPill/<version>/` follows the layout of
 [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs). To publish:
 
-1. Validate locally: `winget validate --manifest packaging/winget/manifests/j/JorgeB12/MediaPill/1.0.0`
-2. Test install: `winget install --manifest packaging/winget/manifests/j/JorgeB12/MediaPill/1.0.0`
+1. Validate locally: `winget validate --manifest packaging/winget/manifests/j/JorgeB12/MediaPill/1.1.0`
+2. Test install: `winget install --manifest packaging/winget/manifests/j/JorgeB12/MediaPill/1.1.0`
 3. Submit with `wingetcreate submit <folder>` (or open a PR to winget-pkgs with the same folder).
 
 ## New release checklist

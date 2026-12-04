@@ -1,12 +1,12 @@
 {
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Native Windows 11 Fluent taskbar media widget (Apple Music, Spotify and any GSMTC app).",
     "homepage": "https://github.com/JorgeB12/MediaPill",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/JorgeB12/MediaPill/releases/download/v1.0.0/MediaPill-win-x64-standalone.zip",
-            "hash": "636b6b8fd529932ae63ade57b855b683bf167c18d9cfe8bfa3efacf9baff0425"
+            "url": "https://github.com/JorgeB12/MediaPill/releases/download/v1.1.0/MediaPill-win-x64-standalone.zip",
+            "hash": "54d4f922ae36ff85a7a804323630a2d51287cf8434c4b80887c0a1509ddbda1f"
         }
     },
     "bin": "MediaPill.exe",
