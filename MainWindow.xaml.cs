@@ -710,9 +710,15 @@ public partial class MainWindow : Window
             return;
         }
 
-        var mask = new LinearGradientBrush { StartPoint = new System.Windows.Point(0, 0), EndPoint = new System.Windows.Point(1, 0) };
+        // Absolute coordinates: a relative brush would stretch over the full (unclipped) title,
+        // putting the fade at the end of the text instead of at the panel's visible edge
+        var mask = new LinearGradientBrush
+        {
+            MappingMode = BrushMappingMode.Absolute,
+            StartPoint = new System.Windows.Point(panel - TitleFadeWidth, 0),
+            EndPoint = new System.Windows.Point(panel, 0)
+        };
         mask.GradientStops.Add(new GradientStop(Colors.Black, 0));
-        mask.GradientStops.Add(new GradientStop(Colors.Black, 1 - TitleFadeWidth / panel));
         mask.GradientStops.Add(new GradientStop(Colors.Transparent, 1));
         mask.Freeze();
         TaskbarMetaPanel.OpacityMask = mask;
