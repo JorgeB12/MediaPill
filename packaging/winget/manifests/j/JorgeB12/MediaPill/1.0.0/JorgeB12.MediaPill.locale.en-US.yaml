@@ -12,7 +12,7 @@ ShortDescription: Native Windows 11 Fluent taskbar media widget.
 Description: |-
   MediaPill embeds a minimalist Fluent media widget on the Windows 11 taskbar for Apple Music, Spotify
   and any app that supports Global System Media Transport Controls: track info, artwork, playback
-  controls, per-app volume with the mouse wheel, and a Dynamic Island style pop-out on track changes.
+  controls and per-app volume with the mouse wheel.
 Tags:
   - media
   - music

@@ -139,11 +139,6 @@ public partial class SettingsWindow : Window
         // Look & feel
         host.Children.Add(SectionHeader(T("Look and feel", "Apariencia")));
         host.Children.Add(Card(
-            ToggleRow(T("Island on track change", "Isla al cambiar de canción"),
-                T("Briefly shows large artwork above the pill when the song changes.",
-                  "Muestra la carátula en grande sobre la píldora al cambiar de canción."),
-                s.IslandOnTrackChange,
-                on => SettingsService.Update(x => x with { IslandOnTrackChange = on })),
             ToggleRow(T("Artwork accent color", "Color de acento de la carátula"),
                 T("Tints the progress bar with the album art's color.", "Colorea la barra de progreso con el color de la carátula."),
                 s.ArtworkAccent,

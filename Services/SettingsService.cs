@@ -21,9 +21,6 @@ public sealed record AppSettings
     /// <summary>Scroll long titles on the taskbar pill while hovered.</summary>
     public bool TitleMarquee { get; init; } = true;
 
-    /// <summary>Briefly expand the pill with large artwork when the track changes.</summary>
-    public bool IslandOnTrackChange { get; init; } = true;
-
     /// <summary>KnownApps key that wins over other playing sessions; empty disables the rule.</summary>
     public string PriorityApp { get; init; } = KnownApps.AppleMusicKey;
 

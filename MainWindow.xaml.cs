@@ -36,7 +36,6 @@ public partial class MainWindow : Window
     private readonly MediaService _mediaService;
     private readonly ThemeService _themeService;
     private readonly FlyoutWindow _flyoutWindow;
-    private readonly IslandWindow _islandWindow = new();
     private readonly DispatcherTimer _skipFlashTimer;
     private readonly DispatcherTimer _volumeFlashTimer;
     private readonly NativeMethods.WinEventDelegate _winEventCallback;
@@ -49,7 +48,6 @@ public partial class MainWindow : Window
     private bool _hotkeyRegistered;
 
     private MediaState _state = MediaState.Empty;
-    private string _islandTrackKey = string.Empty;
     private byte[]? _lastThumbnailRef;
     private double _lastTaskbarTopDips;
     private bool _isTaskbarHovered;
@@ -150,7 +148,6 @@ public partial class MainWindow : Window
         {
             _skipFlashTimer.Stop();
             _volumeFlashTimer.Stop();
-            _islandWindow.Close();
             if (_hotkeyRegistered)
             {
                 NativeMethods.UnregisterHotKey(new WindowInteropHelper(this).Handle, FlyoutHotkeyId);
@@ -239,7 +236,6 @@ public partial class MainWindow : Window
         }
         else
         {
-            _islandWindow.HideNow();
             _flyoutWindow.UpdateMedia(_state, forceResync: true);
             _flyoutWindow.OpenAt(Left, _lastTaskbarTopDips, CurrentWorkArea());
         }
@@ -325,7 +321,6 @@ public partial class MainWindow : Window
         if (_hiddenByUser)
         {
             _flyoutWindow.CloseFlyout();
-            _islandWindow.HideNow();
             Hide();
         }
         else
@@ -370,7 +365,6 @@ public partial class MainWindow : Window
         {
             _hiddenByFullscreen = true;
             _flyoutWindow.CloseFlyout();
-            _islandWindow.HideNow();
             Hide();
         }
         else if (!isFullscreen && _hiddenByFullscreen)
@@ -470,12 +464,17 @@ public partial class MainWindow : Window
         bool sessionPresenceChanged = incoming.HasSession != _state.HasSession;
         _state = incoming;
 
-        TaskbarTitleText.Text = _state.HasSession
+        string newTitle = _state.HasSession
             ? (string.IsNullOrWhiteSpace(_state.Title) ? LocalizationService.NowPlaying : _state.Title)
             : LocalizationService.NoMediaPlaying;
+        bool titleChanged = newTitle != TaskbarTitleText.Text;
+        TaskbarTitleText.Text = newTitle;
 
         UpdateArtistLine();
-        if (_isTaskbarHovered)
+
+        // Only restart the marquee for a new title: media updates (position, playback events) arrive
+        // several times per second and restarting on each one kept the title stuck at its start.
+        if (_isTaskbarHovered && titleChanged)
         {
             Dispatcher.BeginInvoke(StartTitleMarquee, DispatcherPriority.Loaded);
         }
@@ -484,7 +483,6 @@ public partial class MainWindow : Window
         UpdatePlaybackIcon();
 
         _flyoutWindow.UpdateMedia(_state, forceResync);
-        MaybeShowIsland(forceResync);
 
         UpdateVisualState();
 
@@ -493,35 +491,6 @@ public partial class MainWindow : Window
         {
             AttachToTaskbarPosition();
         }
-    }
-
-    /// <summary>
-    /// Pops the "Dynamic Island" when the track changes. Skipped on the first state after startup,
-    /// while the flyout is open (it already shows the track) and while the pill itself is hidden.
-    /// </summary>
-    private void MaybeShowIsland(bool forceResync)
-    {
-        string key = _state.HasSession && !string.IsNullOrWhiteSpace(_state.Title)
-            ? $"{_state.SourceAppId}{_state.Title}{_state.Artist}"
-            : string.Empty;
-
-        bool changed = key.Length > 0 && key != _islandTrackKey;
-        bool firstTrack = _islandTrackKey.Length == 0;
-        if (key.Length > 0) _islandTrackKey = key;
-
-        if (!changed)
-        {
-            _islandWindow.RefreshArtwork(_state);
-            return;
-        }
-
-        if (firstTrack || forceResync || !IsPrimary || !SettingsService.Current.IslandOnTrackChange ||
-            _flyoutWindow.IsVisible || !IsVisible)
-        {
-            return;
-        }
-
-        _islandWindow.ShowTrack(_state, Left, TaskbarPill.ActualWidth, _lastTaskbarTopDips, CurrentWorkArea());
     }
 
     /// <summary>Work area (DIPs) of the monitor hosting the pill.</summary>
@@ -802,7 +771,6 @@ public partial class MainWindow : Window
         }
         else
         {
-            _islandWindow.HideNow();
             _flyoutWindow.UpdateMedia(_state, forceResync: true);
             _flyoutWindow.OpenAt(Left, _lastTaskbarTopDips, CurrentWorkArea());
         }

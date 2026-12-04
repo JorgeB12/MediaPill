@@ -22,8 +22,7 @@ A minimalist, native **Windows 11 Fluent** media widget embedded directly on the
 * **Live Light / Dark Theme & Accent Color:** Reads `SystemUsesLightTheme` and `DWM\AccentColor` from the Windows Registry and updates automatically via `SystemEvents.UserPreferenceChanged`.
 * **Polished Animations & Typography:** Smooth `slide-up` + `fade-in` transition (`CubicEase`), cleanly rounded album artwork (`ImageBrush`), and a soft right-edge `OpacityMask` gradient fade for long track titles.
 
-### Dynamic Island Moments
-* **Track-Change Island:** When the song changes, a black capsule grows out of the pill with large artwork, title and artist, then shrinks back after ~2.5 s. It is click-through, never steals focus, and stays quiet while the flyout is open or a fullscreen app is active.
+### Visual Touches
 * **Artwork-Tinted Accent:** The flyout's progress bar and active toggles take the dominant color of the album art (adjusted for light/dark theme), falling back to the Windows accent color.
 * **Scrolling Titles:** Long titles glide across the pill while you hover it.
 
@@ -40,7 +39,7 @@ A minimalist, native **Windows 11 Fluent** media widget embedded directly on the
 * **Reliable Previous Track:** Automatically falls back to `VK_MEDIA_PREV_TRACK` when Apple Music reports `IsPreviousEnabled = False`.
 
 ### Settings
-* **Fluent Settings Window** (System Tray → **Settings…**, double-click the tray icon, or run `MediaPill.exe --settings`) with Mica backdrop: start with Windows, language, keyboard shortcut, pill width, hide when idle, show on all taskbars, middle/right-click actions, island, artwork accent, scrolling titles, preferred app (None / Apple Music / Spotify) and update checks. Stored in `%LocalAppData%\MediaPill\settings.json`.
+* **Fluent Settings Window** (System Tray → **Settings…**, double-click the tray icon, or run `MediaPill.exe --settings`) with Mica backdrop: start with Windows, language, keyboard shortcut, pill width, hide when idle, show on all taskbars, middle/right-click actions, artwork accent, scrolling titles, preferred app (None / Apple Music / Spotify) and update checks. Stored in `%LocalAppData%\MediaPill\settings.json`.
 * **Multi-Monitor:** Optionally adds a pill to every secondary taskbar (`Shell_SecondaryTrayWnd`), kept in sync on display changes and Explorer restarts.
 * **Update Notifications:** Checks GitHub Releases at most once a day and shows a tray notification when a newer version is available.
 
