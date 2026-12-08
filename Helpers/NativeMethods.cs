@@ -18,6 +18,14 @@ internal static class NativeMethods
     public const uint SwpNoMove = 0x0002;
     public const uint SwpNoActivate = 0x0010;
 
+    // Appbar messages: registering (without reserving space) makes the shell notify us of
+    // full-screen apps and taskbar changes, with no polling.
+    public const uint AbmNew = 0x00000000;
+    public const uint AbmRemove = 0x00000001;
+    public const int AbnStateChange = 0x0000000;
+    public const int AbnPosChanged = 0x0000001;
+    public const int AbnFullScreenApp = 0x0000002;
+
     public const int SwRestore = 9;
     public const uint MonitorDefaultToNearest = 0x00000002;
 
@@ -202,4 +210,18 @@ internal static class NativeMethods
         keybd_event(vk, 0, 0, UIntPtr.Zero);
         keybd_event(vk, 0, KeyEventFKeyUp, UIntPtr.Zero);
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct AppBarData
+    {
+        public int CbSize;
+        public IntPtr HWnd;
+        public uint UCallbackMessage;
+        public uint UEdge;
+        public Rect Rc;
+        public IntPtr LParam;
+    }
+
+    [DllImport("shell32.dll")]
+    public static extern UIntPtr SHAppBarMessage(uint dwMessage, ref AppBarData pData);
 }

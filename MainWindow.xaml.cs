@@ -42,6 +42,8 @@ public partial class MainWindow : Window
 
     private HwndSource? _hwndSource;
     private uint _taskbarCreatedMsg;
+    private uint _appBarCallbackMsg;
+    private bool _appBarRegistered;
     private IntPtr _foregroundHook = IntPtr.Zero;
     private IntPtr _ownerTaskbarHwnd = IntPtr.Zero;
     private readonly IntPtr _secondaryTaskbarHwnd;
@@ -123,6 +125,7 @@ public partial class MainWindow : Window
 
             AttachToTaskbarPosition();
             UpdateHotkeyRegistration();
+            RegisterAppBar();
 
             _foregroundHook = NativeMethods.SetWinEventHook(
                 NativeMethods.EventSystemForeground,
@@ -153,6 +156,7 @@ public partial class MainWindow : Window
                 NativeMethods.UnregisterHotKey(new WindowInteropHelper(this).Handle, FlyoutHotkeyId);
                 _hotkeyRegistered = false;
             }
+            UnregisterAppBar();
             _hwndSource?.RemoveHook(WndProc);
             if (_foregroundHook != IntPtr.Zero)
             {
@@ -292,9 +296,31 @@ public partial class MainWindow : Window
             return IntPtr.Zero;
         }
 
+        if (_appBarCallbackMsg != 0 && (uint)msg == _appBarCallbackMsg)
+        {
+            switch (wParam.ToInt32())
+            {
+                case NativeMethods.AbnFullScreenApp:
+                    Dispatcher.BeginInvoke(OnShellFullscreenChanged);
+                    break;
+                case NativeMethods.AbnPosChanged:
+                case NativeMethods.AbnStateChange:
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        AttachToTaskbarPosition();
+                        ReassertTopmostAfterShellRedraw();
+                    }, DispatcherPriority.Background);
+                    break;
+            }
+            return IntPtr.Zero;
+        }
+
         if (_taskbarCreatedMsg != 0 && (uint)msg == _taskbarCreatedMsg)
         {
             _ownerTaskbarHwnd = IntPtr.Zero;
+            // Explorer restarted: its appbar list is gone, register again
+            _appBarRegistered = false;
+            Dispatcher.BeginInvoke(RegisterAppBar, DispatcherPriority.Background);
             if (IsPrimary)
             {
                 Dispatcher.BeginInvoke(() => TaskbarRecreated?.Invoke(), DispatcherPriority.Background);
@@ -353,6 +379,66 @@ public partial class MainWindow : Window
         });
     }
 
+    /// <summary>
+    /// Registers the pill as an appbar without reserving any screen space. The shell then sends
+    /// ABN_FULLSCREENAPP when an app enters or leaves full screen (e.g. Chrome's F11 or a video),
+    /// which doesn't change the foreground window and so isn't caught by the foreground hook.
+    /// </summary>
+    private void RegisterAppBar()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero || _appBarRegistered) return;
+
+        if (_appBarCallbackMsg == 0)
+        {
+            _appBarCallbackMsg = NativeMethods.RegisterWindowMessage("MediaPill_AppBarNotify");
+        }
+
+        var data = new NativeMethods.AppBarData
+        {
+            CbSize = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.AppBarData>(),
+            HWnd = hwnd,
+            UCallbackMessage = _appBarCallbackMsg
+        };
+        _appBarRegistered = NativeMethods.SHAppBarMessage(NativeMethods.AbmNew, ref data) != UIntPtr.Zero;
+        if (!_appBarRegistered) Log.Warn("Could not register for full-screen notifications (ABM_NEW failed)");
+    }
+
+    private void UnregisterAppBar()
+    {
+        if (!_appBarRegistered) return;
+        var data = new NativeMethods.AppBarData
+        {
+            CbSize = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.AppBarData>(),
+            HWnd = new WindowInteropHelper(this).Handle
+        };
+        NativeMethods.SHAppBarMessage(NativeMethods.AbmRemove, ref data);
+        _appBarRegistered = false;
+    }
+
+    private async void OnShellFullscreenChanged()
+    {
+        UpdateFullscreenVisibility();
+
+        // The window may still be animating into/out of full screen when the shell notifies us
+        await Task.Delay(300);
+        UpdateFullscreenVisibility();
+        EnsureAboveTaskbar();
+    }
+
+    /// <summary>
+    /// When the taskbar comes back (after full screen, or a taskbar change) it re-asserts its own
+    /// z-order and can end up drawn over the pill: put the pill back on top once it has settled.
+    /// </summary>
+    private async void ReassertTopmostAfterShellRedraw()
+    {
+        EnsureAboveTaskbar();
+        await Task.Delay(250);
+        EnsureAboveTaskbar();
+        await Task.Delay(750);
+        EnsureAboveTaskbar();
+    }
+
     private void UpdateFullscreenVisibility()
     {
         if (_hiddenByUser) return;
@@ -364,14 +450,17 @@ public partial class MainWindow : Window
         if (isFullscreen && !_hiddenByFullscreen)
         {
             _hiddenByFullscreen = true;
+            Log.Debug("Full-screen app detected: hiding pill");
             _flyoutWindow.CloseFlyout();
             Hide();
         }
         else if (!isFullscreen && _hiddenByFullscreen)
         {
             _hiddenByFullscreen = false;
+            Log.Debug("Full-screen app gone: showing pill");
             Show();
             AttachToTaskbarPosition();
+            ReassertTopmostAfterShellRedraw();
         }
     }
 
