@@ -33,6 +33,7 @@
 
   <ItemGroup>
     <Resource Include="Assets\MediaPill.ico" />
+    <Resource Include="Assets\MediaPill.png" />
     <InternalsVisibleTo Include="MediaPill.WindowsTests" />
   </ItemGroup>
 

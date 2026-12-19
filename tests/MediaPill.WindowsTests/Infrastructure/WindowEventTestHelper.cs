@@ -16,6 +16,16 @@ internal static class WindowEventTestHelper
         field?.SetValue(window, null);
     }
 
+    /// <summary>Lets a test show the pill without registering shell hooks, hotkeys or the appbar.</summary>
+    public static void SuppressSourceInitialized(Window window)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Static | BindingFlags.NonPublic;
+        var events = (System.ComponentModel.EventHandlerList)typeof(Window).GetProperty("Events", flags)!.GetValue(window)!;
+        var key = typeof(Window).GetField("EVENT_SOURCEINITIALIZED", flags)!.GetValue(null)!;
+        events.RemoveHandler(key, events[key]);
+        if (events[key] is not null) throw new InvalidOperationException("SourceInitialized is still attached.");
+    }
+
     private static FieldInfo? FindEventField(Type type, string eventName)
     {
         for (var t = type; t is not null; t = t.BaseType)

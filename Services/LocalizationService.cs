@@ -66,7 +66,17 @@ public static class LocalizationService
 
     private static bool IsSpanish => _currentLanguage == AppLanguage.Spanish;
 
-    public static string ShowHide => IsSpanish ? "Mostrar / Ocultar" : "Show / Hide";
+    public static string ShowPill => IsSpanish ? "Mostrar píldora" : "Show pill";
+    public static string Appearance => IsSpanish ? "Apariencia" : "Appearance";
+    public static string Taskbar => IsSpanish ? "Barra de tareas" : "Taskbar";
+    public static string Playback => IsSpanish ? "Reproducción" : "Playback";
+    public static string Headphones => IsSpanish ? "Auriculares" : "Headphones";
+    public static string General => "General";
+    public static string Motion => IsSpanish ? "Movimiento" : "Motion";
+    public static string PowerHint => IsSpanish ? "Desactiva el consumo ultrabajo para cambiar estas opciones." : "Turn off ultra low power to change these options.";
+    public static string PowerDescription => IsSpanish ? "Sin animaciones, progreso continuo ni búsqueda automática de actualizaciones." : "Disables motion, continuous progress and automatic update checks.";
+    public static string IgnoreHint => IsSpanish ? "Activa las apps que quieres excluir de la píldora." : "Turn on the apps you want to exclude from the pill.";
+    public static string UseAutomatic => IsSpanish ? "Volver a la selección automática" : "Return to automatic selection";
     public static string StartWithWindows => IsSpanish ? "Iniciar con Windows" : "Start with Windows";
     public static string Language => IsSpanish ? "Idioma" : "Language";
     public static string UltraLowPower => IsSpanish ? "Consumo ultrabajo" : "Ultra low power";
@@ -87,10 +97,10 @@ public static class LocalizationService
 
     public static string ArtworkAccent => IsSpanish ? "Color de la carátula" : "Color from artwork";
     public static string TitleMarquee => IsSpanish ? "Desplazar títulos largos" : "Scroll long titles";
-    public static string ShowOnAllTaskbars => IsSpanish ? "Mostrar en todas las barras de tareas" : "Show on all taskbars";
+    public static string ShowOnAllTaskbars => IsSpanish ? "Mostrar en todos los monitores" : "Show on all monitors";
     public static string HideWhenNoMedia => IsSpanish ? "Ocultar cuando no hay música" : "Hide when no media";
     public static string ShowPillProgress => IsSpanish ? "Barra de progreso en la píldora" : "Progress bar on the pill";
-    public static string CheckForUpdates => IsSpanish ? "Buscar actualizaciones" : "Check for updates";
+    public static string CheckForUpdates => IsSpanish ? "Buscar actualizaciones al iniciar" : "Check for updates at startup";
     public static string UpdateAvailableTitle => IsSpanish ? "Actualización disponible" : "Update available";
     public static string UpdateAvailableBody(string version) =>
         IsSpanish ? $"MediaPill {version} está disponible. Haz clic para instalarla." : $"MediaPill {version} is available. Click to install it.";
@@ -107,7 +117,7 @@ public static class LocalizationService
         IsSpanish ? "Se abrió la página de descarga para instalarla a mano." : "The download page was opened so you can install it manually.";
     public static string TrackBy(string title, string artist) =>
         string.IsNullOrWhiteSpace(artist) ? title : (IsSpanish ? $"{title} de {artist}" : $"{title} by {artist}");
-    public static string Exit => IsSpanish ? "Salir" : "Exit";
+    public static string Exit => IsSpanish ? "Salir de MediaPill" : "Quit MediaPill";
 
     public static string NoMediaPlaying => IsSpanish ? "Sin reproducción" : "No media playing";
     public static string NowPlaying => IsSpanish ? "Reproduciendo" : "Now Playing";

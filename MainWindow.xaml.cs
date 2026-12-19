@@ -62,6 +62,7 @@ public partial class MainWindow : Window
     private readonly NativeMethods.WinEventDelegate _taskbarMoveCallback;
     private uint _shellHookMsg;
     private readonly DispatcherTimer _layoutTimer;
+    private readonly DispatcherTimer _pillProgressTimer;
     private bool _layoutMeasuring;
 
     public bool IsHiddenByUser => _hiddenByUser;
@@ -134,6 +135,10 @@ public partial class MainWindow : Window
         _layoutTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
         _layoutTimer.Tick += (_, _) => MeasureTaskbarLayout();
 
+        // Runs only while the progress line is on, visible, and something is playing
+        _pillProgressTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _pillProgressTimer.Tick += (_, _) => UpdatePillProgress();
+
         _flyoutWindow.AccentChanged += OnAccentChanged;
         PillProgressFill.Background = _flyoutWindow.AccentBrush;
 
@@ -184,6 +189,7 @@ public partial class MainWindow : Window
             _skipFlashTimer.Stop();
             _volumeFlashTimer.Stop();
             _layoutTimer.Stop();
+            _pillProgressTimer.Stop();
             _flyoutWindow.AccentChanged -= OnAccentChanged;
             StopAutoHideTracking();
             if (_shellHookMsg != 0)
@@ -529,6 +535,7 @@ public partial class MainWindow : Window
         else if (!show && IsVisible)
         {
             Hide();
+            _pillProgressTimer.Stop();
             StopTitleMarquee();
         }
     }
@@ -1073,13 +1080,20 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(() => PillProgressFill.Background = accent);
     }
 
-    /// <summary>Snapshot on media, visibility and pointer events. No per-monitor clock.</summary>
+    /// <summary>
+    /// Shows/updates the optional progress line; ticks once a second only while it's useful.
+    /// In ultra low power it is a snapshot on media, visibility and pointer events.
+    /// </summary>
     private void UpdatePillProgress()
     {
         bool enabled = SettingsService.Current.ShowPillProgress && _state.HasSession && _state.DurationMs > 0;
         PillProgressTrack.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
 
-        if (!enabled) return;
+        if (!enabled)
+        {
+            _pillProgressTimer.Stop();
+            return;
+        }
 
         double position = TimelineMath.InstantPosition(
             _state.RawPositionMs,
@@ -1089,6 +1103,11 @@ public partial class MainWindow : Window
             _state.IsPlaying,
             DateTimeOffset.UtcNow);
         PillProgressScale.ScaleX = Math.Clamp(position / _state.DurationMs, 0, 1);
+
+        bool tick = TimelineMath.ShouldAnimateProgress(IsVisible, _state.HasSession, _state.IsPlaying,
+            SettingsService.Current.UltraLowPower, position, _state.DurationMs);
+        if (tick && !_pillProgressTimer.IsEnabled) _pillProgressTimer.Start();
+        else if (!tick) _pillProgressTimer.Stop();
     }
 
     private void StopTitleMarquee()

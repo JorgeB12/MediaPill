@@ -20,7 +20,7 @@ public sealed class MediaServicePowerTests(WpfApplicationLifetime wpf, ITestOutp
     }
 
     [Fact]
-    public void PillProgressUsesSnapshotsWithoutStartingATimer()
+    public void HiddenPillUpdatesProgressWithoutStartingATimer()
     {
         using var settings = SettingsTestHelper.Override(new AppSettings { ShowPillProgress = true });
         using var ctx = new FlyoutTestContext(wpf);
@@ -45,6 +45,43 @@ public sealed class MediaServicePowerTests(WpfApplicationLifetime wpf, ITestOutp
                 Assert.InRange(scale.ScaleX, .50, 1);
                 var timers = typeof(MainWindow).GetFields(flags).Where(f => f.FieldType == typeof(DispatcherTimer));
                 Assert.All(timers, f => Assert.False(((DispatcherTimer)f.GetValue(pill)!).IsEnabled));
+            }
+            finally { pill.Close(); }
+        });
+    }
+
+    [Fact]
+    public void VisiblePillTicksOnlyWhilePlayingAndNotInUltraLowPower()
+    {
+        var on = new AppSettings { ShowPillProgress = true };
+        using var settings = SettingsTestHelper.Override(on);
+        using var ctx = new FlyoutTestContext(wpf);
+        ctx.Invoke(() =>
+        {
+            var pill = new MainWindow(ctx.Media, ctx.Theme, ctx.Flyout) { ShowActivated = false, Left = -32000, Top = -32000 };
+            // Without this handler, showing the window attaches nothing to the real taskbar
+            WindowEventTestHelper.SuppressSourceInitialized(pill);
+            try
+            {
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var timer = (DispatcherTimer)typeof(MainWindow).GetField("_pillProgressTimer", flags)!.GetValue(pill)!;
+                bool TicksWith(AppSettings options, bool playing)
+                {
+                    SettingsTestHelper.SetCurrent(options);
+                    typeof(MainWindow).GetField("_state", flags)!.SetValue(pill,
+                        SyntheticMedia.PlayingSession(5000, 20000, playing));
+                    typeof(MainWindow).GetMethod("UpdatePillProgress", flags)!.Invoke(pill, null);
+                    return timer.IsEnabled;
+                }
+
+                pill.Show();
+                Assert.Equal(TimeSpan.FromSeconds(1), timer.Interval);
+                Assert.True(TicksWith(on, playing: true));
+                Assert.False(TicksWith(on, playing: false));
+                Assert.True(TicksWith(on, playing: true));
+                Assert.False(TicksWith(on with { UltraLowPower = true }, playing: true));
+                Assert.True(TicksWith(on, playing: true));
+                Assert.False(TicksWith(on with { ShowPillProgress = false }, playing: true));
             }
             finally { pill.Close(); }
         });
