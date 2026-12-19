@@ -200,7 +200,7 @@
                         CornerRadius="6" IsHitTestVisible="False" Opacity="0"/>
                 <Border x:Name="FlyoutBadge" Grid.Column="1" Width="19" Height="19" CornerRadius="10"
                         HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-4,-3"
-                        Background="#FF202020" Padding="2" IsHitTestVisible="False" Visibility="Collapsed"/>
+                        Background="#FF202020" IsHitTestVisible="False" Visibility="Collapsed"/>
             </Grid>
 
             <!-- Fila 2: Barra de progreso (solo lectura en Apple Music; interactiva si CanSeek == true) -->

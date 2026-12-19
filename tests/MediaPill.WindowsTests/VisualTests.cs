@@ -33,6 +33,30 @@ public class VisualTests(WpfApplicationLifetime wpf)
     }
 
     [Fact]
+    public void BadgeIconLosesItsMarginAndDarkCircle()
+    {
+        wpf.Run(() =>
+        {
+            // 30x30 transparent canvas with a 10x8 opaque glyph at (10, 12)
+            var pixels = new byte[30 * 30 * 4];
+            for (int y = 12; y < 20; y++)
+                for (int x = 10; x < 20; x++)
+                    pixels[(y * 30 + x) * 4 + 3] = 255;
+            var padded = BitmapSource.Create(30, 30, 96, 96, PixelFormats.Bgra32, null, pixels, 120);
+            var trimmed = Helpers.SourceBadge.TrimMargin(padded);
+            Assert.Equal((10, 8), (trimmed.PixelWidth, trimmed.PixelHeight));
+
+            var empty = BitmapSource.Create(4, 4, 96, 96, PixelFormats.Bgra32, null, new byte[64], 16);
+            Assert.Same(empty, Helpers.SourceBadge.TrimMargin(empty));
+
+            var badge = new Border { Background = Brushes.Black };
+            Helpers.SourceBadge.ShowIcon(badge, trimmed);
+            Assert.Null(badge.Background);
+            Assert.Same(trimmed, Assert.IsType<Image>(badge.Child).Source);
+        });
+    }
+
+    [Fact]
     public void ArtworkGradientIsCachedAndClearedForMissingArt()
     {
         using var ctx = new FlyoutTestContext(wpf);
