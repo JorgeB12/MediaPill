@@ -86,18 +86,6 @@ Download the latest release from **[GitHub Releases](https://github.com/JorgeB12
 
 ---
 
-## Code Signing (maintainers)
-
-The release workflow can sign both executables through [SignPath Foundation](https://signpath.org) (free for open source), which removes the SmartScreen warning. It is skipped until it's configured:
-
-1. Apply to SignPath Foundation with this repository and create a project with a signing policy.
-2. In the project's artifact configuration, sign `portable/MediaPill.exe` and `standalone/MediaPill.exe` inside the uploaded zip.
-3. In the GitHub repository settings add the secret `SIGNPATH_API_TOKEN` and the variables `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG` and `SIGNPATH_SIGNING_POLICY_SLUG`.
-
-The next tagged release is then signed before it's zipped, and the build fails if a signature isn't valid.
-
----
-
 ## Building from Source
 
 ### Requirements

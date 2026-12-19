@@ -11,10 +11,6 @@ permissions:
 jobs:
   build-and-release:
     runs-on: windows-latest
-    env:
-      # Code signing through SignPath Foundation (free for open source). Skipped until the
-      # SIGNPATH_API_TOKEN secret and the SIGNPATH_* repository variables are configured.
-      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
 
     steps:
       - name: Checkout repository
@@ -43,6 +39,7 @@ jobs:
             -p:DebugSymbols=false `
             -p:Version=${{ env.APP_VERSION }} `
             -o dist/portable
+          Compress-Archive -Path dist/portable/MediaPill.exe -DestinationPath MediaPill-win-x64-portable.zip -Force
 
       - name: Publish Self-Contained (Standalone)
         run: |
@@ -55,40 +52,6 @@ jobs:
             -p:DebugSymbols=false `
             -p:Version=${{ env.APP_VERSION }} `
             -o dist/standalone
-
-      - name: Upload unsigned executables for signing
-        id: unsigned
-        if: env.SIGNPATH_API_TOKEN != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: unsigned
-          path: |
-            dist/portable/MediaPill.exe
-            dist/standalone/MediaPill.exe
-
-      - name: Sign with SignPath
-        if: env.SIGNPATH_API_TOKEN != ''
-        uses: signpath/github-action-submit-signing-request@v1
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
-          wait-for-completion: true
-          output-artifact-directory: dist-signed
-
-      - name: Use the signed executables
-        if: env.SIGNPATH_API_TOKEN != ''
-        run: |
-          Copy-Item dist-signed/portable/MediaPill.exe dist/portable/MediaPill.exe -Force
-          Copy-Item dist-signed/standalone/MediaPill.exe dist/standalone/MediaPill.exe -Force
-          Get-AuthenticodeSignature dist/portable/MediaPill.exe, dist/standalone/MediaPill.exe |
-            ForEach-Object { if ($_.Status -ne 'Valid') { throw "Not signed: $($_.Path) ($($_.Status))" } }
-
-      - name: Package
-        run: |
-          Compress-Archive -Path dist/portable/MediaPill.exe -DestinationPath MediaPill-win-x64-portable.zip -Force
           Compress-Archive -Path dist/standalone/MediaPill.exe -DestinationPath MediaPill-win-x64-standalone.zip -Force
 
       - name: Compute SHA-256 checksums
