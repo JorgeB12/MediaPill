@@ -20,7 +20,7 @@ public class TrayWindowTests(WpfApplicationLifetime wpf)
     [InlineData(AppLanguage.English)]
     public void MenuGroupsOptionsAndKeepsChangesInPlace(AppLanguage language)
     {
-        using var settings = SettingsTestHelper.Override(new AppSettings { UltraLowPower = true, IgnoredApps = ["chrome"] });
+        using var settings = SettingsTestHelper.Override(new AppSettings { IgnoredApps = ["chrome"] });
         using var ctx = new FlyoutTestContext(wpf);
         ctx.Invoke(() =>
         {
@@ -40,7 +40,7 @@ public class TrayWindowTests(WpfApplicationLifetime wpf)
                 tray.Left = tray.Top = -32000;
                 tray.Show();
                 Assert.True(Assert.IsAssignableFrom<BitmapSource>(tray.AppLogo.Source).PixelWidth >= tray.AppLogo.Width * 2);
-                Assert.Equal(2, tray.Rows.Children.OfType<CheckBox>().Count());
+                Assert.Single(tray.Rows.Children.OfType<CheckBox>());
                 Assert.Equal(Visibility.Collapsed, tray.Play.Visibility);
                 Row<CheckBox>(L.ShowPill).RaiseEvent(new RoutedEventArgs(CheckBox.ClickEvent));
                 Assert.True(toggled);
@@ -51,8 +51,8 @@ public class TrayWindowTests(WpfApplicationLifetime wpf)
 
                 Click(L.Appearance);
                 Assert.Equal(L.Appearance, tray.Heading.Text);
-                Assert.False(Row<CheckBox>(L.TrackTransitions).IsEnabled);
-                Assert.False(Row<CheckBox>(L.TitleMarquee).IsEnabled);
+                Assert.True(Row<CheckBox>(L.TrackTransitions).IsEnabled);
+                Assert.True(Row<CheckBox>(L.TitleMarquee).IsEnabled);
                 Assert.True(Row<CheckBox>(L.ArtworkBackground).IsEnabled);
                 ShowLayout(tray, language, "appearance");
                 tray.BackButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -67,7 +67,7 @@ public class TrayWindowTests(WpfApplicationLifetime wpf)
                 tray.Navigate(TrayWindow.Page.Taskbar);
                 Assert.Equal(3, tray.Rows.Children.OfType<CheckBox>().Count());
                 tray.Navigate(TrayWindow.Page.General);
-                Assert.False(Row<CheckBox>(L.CheckForUpdates).IsEnabled);
+                Assert.True(Row<CheckBox>(L.CheckForUpdates).IsEnabled);
                 Assert.NotNull(Row<Button>("Español"));
                 Assert.NotNull(Row<Button>("English"));
                 tray.Navigate(TrayWindow.Page.Home);

@@ -20,15 +20,6 @@ internal static class SettingsTestHelper
     public static void SetCurrent(AppSettings settings) =>
         CurrentProperty.SetValue(null, settings);
 
-    public static void RaiseChanged(AppSettings previous, AppSettings next)
-    {
-        if (typeof(SettingsService).GetField("Changed", BindingFlags.Static | BindingFlags.NonPublic)
-                ?.GetValue(null) is Action<AppSettings, AppSettings> handlers)
-        {
-            handlers(previous, next);
-        }
-    }
-
     private sealed class RestoreScope(AppSettings previous) : IDisposable
     {
         public void Dispose() => CurrentProperty.SetValue(null, previous);

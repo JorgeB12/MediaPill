@@ -15,7 +15,6 @@ public enum PillClickAction
 /// <summary>User preferences. Records are immutable: change them with <c>with</c> + <see cref="SettingsService.Update"/>.</summary>
 public sealed record AppSettings
 {
-    public bool UltraLowPower { get; init; }
     public bool TrackTransitions { get; init; } = true;
     public bool ArtworkBackground { get; init; }
     public bool ShowSourceBadge { get; init; } = true;

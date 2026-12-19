@@ -233,7 +233,7 @@ public partial class MainWindow : Window
             {
                 UpdateHotkeyRegistration();
             }
-            if (!next.TitleMarquee || next.UltraLowPower)
+            if (!next.TitleMarquee)
             {
                 StopTitleMarquee();
             }
@@ -1000,7 +1000,7 @@ public partial class MainWindow : Window
     {
         StopTitleMarquee();
         if (!_isTaskbarHovered || !TaskbarMetaPanel.IsVisible || !_state.HasSession ||
-            !SettingsService.Current.TitleMarquee || SettingsService.Current.UltraLowPower ||
+            !SettingsService.Current.TitleMarquee ||
             !SystemParameters.ClientAreaAnimation) return;
 
         // The right edge is covered by the fade-out mask
@@ -1080,10 +1080,7 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(() => PillProgressFill.Background = accent);
     }
 
-    /// <summary>
-    /// Shows/updates the optional progress line; ticks once a second only while it's useful.
-    /// In ultra low power it is a snapshot on media, visibility and pointer events.
-    /// </summary>
+    /// <summary>Shows/updates the optional progress line; ticks once a second only while it's useful.</summary>
     private void UpdatePillProgress()
     {
         bool enabled = SettingsService.Current.ShowPillProgress && _state.HasSession && _state.DurationMs > 0;
@@ -1105,7 +1102,7 @@ public partial class MainWindow : Window
         PillProgressScale.ScaleX = Math.Clamp(position / _state.DurationMs, 0, 1);
 
         bool tick = TimelineMath.ShouldAnimateProgress(IsVisible, _state.HasSession, _state.IsPlaying,
-            SettingsService.Current.UltraLowPower, position, _state.DurationMs);
+            position, _state.DurationMs);
         if (tick && !_pillProgressTimer.IsEnabled) _pillProgressTimer.Start();
         else if (!tick) _pillProgressTimer.Stop();
     }

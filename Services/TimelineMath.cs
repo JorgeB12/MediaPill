@@ -4,8 +4,8 @@ namespace MediaPill.Services;
 public static class TimelineMath
 {
     public static bool ShouldAnimateProgress(bool visible, bool hasSession, bool playing,
-        bool ultraLowPower, double positionMs, double durationMs) =>
-        visible && hasSession && playing && !ultraLowPower && positionMs < durationMs && durationMs > 0;
+        double positionMs, double durationMs) =>
+        visible && hasSession && playing && positionMs < durationMs && durationMs > 0;
 
     /// <summary>
     /// Converts raw GSMTC timeline properties into (raw position, interpolated position, duration) in ms.

@@ -73,13 +73,10 @@ public static class LocalizationService
     public static string Headphones => IsSpanish ? "Auriculares" : "Headphones";
     public static string General => "General";
     public static string Motion => IsSpanish ? "Movimiento" : "Motion";
-    public static string PowerHint => IsSpanish ? "Desactiva el consumo ultrabajo para cambiar estas opciones." : "Turn off ultra low power to change these options.";
-    public static string PowerDescription => IsSpanish ? "Sin animaciones, progreso continuo ni búsqueda automática de actualizaciones." : "Disables motion, continuous progress and automatic update checks.";
     public static string IgnoreHint => IsSpanish ? "Activa las apps que quieres excluir de la píldora." : "Turn on the apps you want to exclude from the pill.";
     public static string UseAutomatic => IsSpanish ? "Volver a la selección automática" : "Return to automatic selection";
     public static string StartWithWindows => IsSpanish ? "Iniciar con Windows" : "Start with Windows";
     public static string Language => IsSpanish ? "Idioma" : "Language";
-    public static string UltraLowPower => IsSpanish ? "Consumo ultrabajo" : "Ultra low power";
     public static string TrackTransitions => IsSpanish ? "Transiciones entre canciones" : "Track transitions";
     public static string ArtworkBackground => IsSpanish ? "Fondo de la carátula" : "Artwork gradient";
     public static string ShowSourceBadge => IsSpanish ? "Icono del reproductor" : "Player icon";

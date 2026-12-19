@@ -80,14 +80,12 @@ public class VisualTests(WpfApplicationLifetime wpf)
     }
 
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    public void TitleMotionRespectsSettingsAndDoesNotRestartForProgress(bool ultra, bool enabled)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TitleMotionRespectsSettingsAndDoesNotRestartForProgress(bool enabled)
     {
         using var ctx = new FlyoutTestContext(wpf);
-        using var settings = SettingsTestHelper.Override(new AppSettings
-            { UltraLowPower = ultra, TrackTransitions = enabled });
+        using var settings = SettingsTestHelper.Override(new AppSettings { TrackTransitions = enabled });
         var state = SyntheticMedia.PlayingSession();
         ctx.ShowWithMedia(state);
         ctx.Invoke(() =>
@@ -96,7 +94,7 @@ public class VisualTests(WpfApplicationLifetime wpf)
             var next = state with { Title = "New track" };
             ctx.Flyout.UpdateMedia(next, false);
             var transform = title.RenderTransform;
-            Assert.Equal(!ultra && enabled && SystemParameters.ClientAreaAnimation, transform is TranslateTransform);
+            Assert.Equal(enabled && SystemParameters.ClientAreaAnimation, transform is TranslateTransform);
             ctx.Flyout.UpdateMedia(next with { PositionMs = 8000 }, false);
             Assert.Same(transform, title.RenderTransform);
         });

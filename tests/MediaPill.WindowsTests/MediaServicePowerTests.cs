@@ -51,7 +51,7 @@ public sealed class MediaServicePowerTests(WpfApplicationLifetime wpf, ITestOutp
     }
 
     [Fact]
-    public void VisiblePillTicksOnlyWhilePlayingAndNotInUltraLowPower()
+    public void VisiblePillTicksOnlyWhilePlaying()
     {
         var on = new AppSettings { ShowPillProgress = true };
         using var settings = SettingsTestHelper.Override(on);
@@ -79,8 +79,6 @@ public sealed class MediaServicePowerTests(WpfApplicationLifetime wpf, ITestOutp
                 Assert.True(TicksWith(on, playing: true));
                 Assert.False(TicksWith(on, playing: false));
                 Assert.True(TicksWith(on, playing: true));
-                Assert.False(TicksWith(on with { UltraLowPower = true }, playing: true));
-                Assert.True(TicksWith(on, playing: true));
                 Assert.False(TicksWith(on with { ShowPillProgress = false }, playing: true));
             }
             finally { pill.Close(); }
@@ -88,14 +86,13 @@ public sealed class MediaServicePowerTests(WpfApplicationLifetime wpf, ITestOutp
     }
 
     [Theory]
-    [InlineData(false, true)]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    public async Task IdleFlyoutDoesNotTick(bool ultra, bool close)
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IdleFlyoutDoesNotTick(bool close)
     {
-        using var settings = SettingsTestHelper.Override(new AppSettings { UltraLowPower = ultra });
+        using var settings = SettingsTestHelper.Override(new AppSettings());
         using var ctx = new FlyoutTestContext(wpf);
-        ctx.ShowWithMedia(SyntheticMedia.PlayingSession(isPlaying: ultra || close));
+        ctx.ShowWithMedia(SyntheticMedia.PlayingSession(isPlaying: close));
         if (close) ctx.Invoke(ctx.Flyout.CloseFlyout);
         WpfTestHost.Pump(wpf.Dispatcher);
         var timer = wpf.Run(() => FlyoutReflection.ProgressTimer(ctx.Flyout));
