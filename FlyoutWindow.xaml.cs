@@ -221,7 +221,7 @@ public partial class FlyoutWindow : Window
         double incomingInstantPos = ComputeInstantPositionMs(incoming);
         double drift = Math.Abs(incomingInstantPos - _displayPositionMs);
         if (!_isScrubbing && (forceResync || trackChanged || playStateChanged || !incoming.IsPlaying ||
-            SettingsService.Current.UltraLowPower || drift > 1500.0 || _displayPositionMs >= incoming.DurationMs))
+            drift > 1500.0 || _displayPositionMs >= incoming.DurationMs))
         {
             _displayPositionMs = incomingInstantPos;
             _lastProgressTick = Environment.TickCount64;
@@ -331,7 +331,7 @@ public partial class FlyoutWindow : Window
         Show();
         Activate();
 
-        if (SystemParameters.ClientAreaAnimation && !SettingsService.Current.UltraLowPower)
+        if (SystemParameters.ClientAreaAnimation)
         {
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             ContentRoot.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150))
@@ -360,7 +360,7 @@ public partial class FlyoutWindow : Window
     private void SyncTimerState()
     {
         if (TimelineMath.ShouldAnimateProgress(IsVisible && PlayerPanel.IsVisible, _state.HasSession, _state.IsPlaying,
-            SettingsService.Current.UltraLowPower, _displayPositionMs, _state.DurationMs))
+            _displayPositionMs, _state.DurationMs))
         {
             if (!_progressTimer.IsEnabled)
             {
@@ -465,10 +465,6 @@ public partial class FlyoutWindow : Window
     {
         if (previous.ShowSourceBadge != next.ShowSourceBadge)
             Dispatcher.BeginInvoke(() => SourceBadge.Update(FlyoutBadge, _state.SourceAppId));
-        if (previous.UltraLowPower != next.UltraLowPower)
-        {
-            Dispatcher.BeginInvoke(() => UpdateMedia(_state, forceResync: true));
-        }
         if (previous.ArtworkAccent != next.ArtworkAccent || previous.ArtworkBackground != next.ArtworkBackground)
         {
             Dispatcher.BeginInvoke(() => ApplyAccent(_themeService.Current));
@@ -582,7 +578,6 @@ public partial class FlyoutWindow : Window
             case Key.Left or Key.Right when _state.CanSeek && _state.DurationMs > 0:
                 e.Handled = true;
                 double step = e.Key == Key.Left ? -5000 : 5000;
-                if (SettingsService.Current.UltraLowPower) _displayPositionMs = ComputeInstantPositionMs(_state);
                 _displayPositionMs = Math.Clamp(_displayPositionMs + step, 0, _state.DurationMs);
                 UpdateProgressVisuals();
                 SyncTimerState();

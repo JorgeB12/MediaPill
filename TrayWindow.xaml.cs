@@ -192,8 +192,6 @@ internal partial class TrayWindow : Window
             case Page.Home:
                 ShowMedia(_media.CurrentState);
                 Toggle(L.ShowPill, _showPill, on => { _toggleVisibility(); _showPill = on; }, "\uE7B3");
-                Option(L.UltraLowPower, s.UltraLowPower, (x, on) => x with { UltraLowPower = on }, "\uE945")
-                    .ToolTip = L.PowerDescription;
                 Divider();
                 Link(L.Appearance, "\uE790", Page.Appearance);
                 Link(L.Taskbar, "\uE7F4", Page.Taskbar);
@@ -211,9 +209,8 @@ internal partial class TrayWindow : Window
                 Option(L.ShowSourceBadge, s.ShowSourceBadge, (x, on) => x with { ShowSourceBadge = on });
                 Divider();
                 Caption(L.Motion);
-                Option(L.TrackTransitions, s.TrackTransitions, (x, on) => x with { TrackTransitions = on }).IsEnabled = !s.UltraLowPower;
-                Option(L.TitleMarquee, s.TitleMarquee, (x, on) => x with { TitleMarquee = on }).IsEnabled = !s.UltraLowPower;
-                if (s.UltraLowPower) Caption(L.PowerHint);
+                Option(L.TrackTransitions, s.TrackTransitions, (x, on) => x with { TrackTransitions = on });
+                Option(L.TitleMarquee, s.TitleMarquee, (x, on) => x with { TitleMarquee = on });
                 break;
             case Page.Taskbar:
                 Option(L.ShowPillProgress, s.ShowPillProgress, (x, on) => x with { ShowPillProgress = on });
@@ -245,8 +242,7 @@ internal partial class TrayWindow : Window
             case Page.General:
                 var startup = Toggle(L.StartWithWindows, StartupService.IsEnabled(), on => StartupService.SetEnabled(on));
                 startup.Click += (_, _) => startup.IsChecked = StartupService.IsEnabled();
-                Option(L.CheckForUpdates, s.CheckForUpdates, (x, on) => x with { CheckForUpdates = on }).IsEnabled = !s.UltraLowPower;
-                if (s.UltraLowPower) Caption(L.PowerHint);
+                Option(L.CheckForUpdates, s.CheckForUpdates, (x, on) => x with { CheckForUpdates = on });
                 Divider();
                 Caption(L.Language);
                 LanguageChoice("Español", AppLanguage.Spanish);

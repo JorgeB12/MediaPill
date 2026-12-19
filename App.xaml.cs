@@ -208,14 +208,14 @@ public partial class App : System.Windows.Application
     private async Task CheckForUpdatesOnStartupAsync()
     {
         var settings = SettingsService.Current;
-        if (settings.UltraLowPower || !settings.CheckForUpdates || DateTimeOffset.UtcNow - settings.LastUpdateCheck < TimeSpan.FromDays(1))
+        if (!settings.CheckForUpdates || DateTimeOffset.UtcNow - settings.LastUpdateCheck < TimeSpan.FromDays(1))
         {
             return;
         }
 
         // Don't compete with startup work (or a fresh logon's network setup)
         await Task.Delay(TimeSpan.FromSeconds(45));
-        if (SettingsService.Current.UltraLowPower || !SettingsService.Current.CheckForUpdates) return;
+        if (!SettingsService.Current.CheckForUpdates) return;
 
         var update = await UpdateService.CheckAsync();
         SettingsService.Update(x => x with { LastUpdateCheck = DateTimeOffset.UtcNow });

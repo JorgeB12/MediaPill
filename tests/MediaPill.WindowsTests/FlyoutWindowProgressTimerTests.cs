@@ -12,7 +12,7 @@ public sealed class FlyoutWindowProgressTimerTests(WpfApplicationLifetime wpf)
     public void Progress_timer_runs_only_when_visible_playing_and_duration_remaining()
     {
         using var ctx = new FlyoutTestContext(wpf);
-        using var _settings = SettingsTestHelper.Override(new AppSettings { UltraLowPower = false });
+        using var _settings = SettingsTestHelper.Override(new AppSettings());
 
         ctx.ShowWithMedia(SyntheticMedia.PlayingSession());
 
@@ -23,7 +23,7 @@ public sealed class FlyoutWindowProgressTimerTests(WpfApplicationLifetime wpf)
     public void Progress_timer_stops_when_paused()
     {
         using var ctx = new FlyoutTestContext(wpf);
-        using var _settings = SettingsTestHelper.Override(new AppSettings { UltraLowPower = false });
+        using var _settings = SettingsTestHelper.Override(new AppSettings());
 
         ctx.ShowWithMedia(SyntheticMedia.PlayingSession());
         ctx.Invoke(() => Assert.True(FlyoutReflection.IsProgressTimerEnabled(ctx.Flyout)));
@@ -38,7 +38,7 @@ public sealed class FlyoutWindowProgressTimerTests(WpfApplicationLifetime wpf)
     public void Progress_timer_stops_when_flyout_closed()
     {
         using var ctx = new FlyoutTestContext(wpf);
-        using var _settings = SettingsTestHelper.Override(new AppSettings { UltraLowPower = false });
+        using var _settings = SettingsTestHelper.Override(new AppSettings());
 
         ctx.ShowWithMedia(SyntheticMedia.PlayingSession());
         ctx.Invoke(() => Assert.True(FlyoutReflection.IsProgressTimerEnabled(ctx.Flyout)));
@@ -57,7 +57,7 @@ public sealed class FlyoutWindowProgressTimerTests(WpfApplicationLifetime wpf)
     public void Progress_timer_stops_when_session_cleared()
     {
         using var ctx = new FlyoutTestContext(wpf);
-        using var _settings = SettingsTestHelper.Override(new AppSettings { UltraLowPower = false });
+        using var _settings = SettingsTestHelper.Override(new AppSettings());
 
         ctx.ShowWithMedia(SyntheticMedia.PlayingSession());
         ctx.Invoke(() => Assert.True(FlyoutReflection.IsProgressTimerEnabled(ctx.Flyout)));
@@ -76,7 +76,7 @@ public sealed class FlyoutWindowProgressTimerTests(WpfApplicationLifetime wpf)
     public void Progress_timer_restarts_after_close_and_reopen()
     {
         using var ctx = new FlyoutTestContext(wpf);
-        using var _settings = SettingsTestHelper.Override(new AppSettings { UltraLowPower = false });
+        using var _settings = SettingsTestHelper.Override(new AppSettings());
 
         var state = SyntheticMedia.PlayingSession();
         ctx.ShowWithMedia(state);
@@ -94,7 +94,7 @@ public sealed class FlyoutWindowProgressTimerTests(WpfApplicationLifetime wpf)
     public void Progress_timer_stops_at_track_end_and_when_duration_zero()
     {
         using var ctx = new FlyoutTestContext(wpf);
-        using var _settings = SettingsTestHelper.Override(new AppSettings { UltraLowPower = false });
+        using var _settings = SettingsTestHelper.Override(new AppSettings());
 
         ctx.ShowWithMedia(SyntheticMedia.PlayingSession(positionMs: 120_000, durationMs: 120_000));
         WpfTestHost.Pump(wpf.Dispatcher);
@@ -109,39 +109,10 @@ public sealed class FlyoutWindowProgressTimerTests(WpfApplicationLifetime wpf)
     }
 
     [Fact]
-    public void UltraLowPower_prevents_progress_timer_while_flyout_visible()
-    {
-        using var ctx = new FlyoutTestContext(wpf);
-        using var _settings = SettingsTestHelper.Override(new AppSettings { UltraLowPower = true });
-
-        ctx.ShowWithMedia(SyntheticMedia.PlayingSession());
-
-        ctx.Invoke(() => Assert.False(FlyoutReflection.IsProgressTimerEnabled(ctx.Flyout)));
-    }
-
-    [Fact]
-    public void UltraLowPower_toggle_stops_running_progress_timer()
-    {
-        using var ctx = new FlyoutTestContext(wpf);
-        var baseline = new AppSettings { UltraLowPower = false };
-        using var _settings = SettingsTestHelper.Override(baseline);
-
-        ctx.ShowWithMedia(SyntheticMedia.PlayingSession());
-        ctx.Invoke(() => Assert.True(FlyoutReflection.IsProgressTimerEnabled(ctx.Flyout)));
-
-        var enabled = baseline with { UltraLowPower = true };
-        SettingsTestHelper.SetCurrent(enabled);
-        ctx.Invoke(() => SettingsTestHelper.RaiseChanged(baseline, enabled));
-        WpfTestHost.Pump(wpf.Dispatcher);
-
-        ctx.Invoke(() => Assert.False(FlyoutReflection.IsProgressTimerEnabled(ctx.Flyout)));
-    }
-
-    [Fact]
     public void Hidden_flyout_keeps_progress_timer_stopped_even_while_playing()
     {
         using var ctx = new FlyoutTestContext(wpf);
-        using var _settings = SettingsTestHelper.Override(new AppSettings { UltraLowPower = false });
+        using var _settings = SettingsTestHelper.Override(new AppSettings());
 
         ctx.Invoke(() => ctx.Flyout.UpdateMedia(SyntheticMedia.PlayingSession(), forceResync: true));
         WpfTestHost.Pump(wpf.Dispatcher);
@@ -157,7 +128,7 @@ public sealed class FlyoutWindowProgressTimerTests(WpfApplicationLifetime wpf)
     public void Flyout_at_rest_has_no_enabled_progress_timer_after_lifecycle()
     {
         using var ctx = new FlyoutTestContext(wpf);
-        using var _settings = SettingsTestHelper.Override(new AppSettings { UltraLowPower = false });
+        using var _settings = SettingsTestHelper.Override(new AppSettings());
 
         ctx.ShowWithMedia(SyntheticMedia.PlayingSession());
         ctx.Invoke(() => ctx.Flyout.UpdateMedia(SyntheticMedia.PlayingSession(isPlaying: false), forceResync: false));

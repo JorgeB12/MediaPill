@@ -13,7 +13,7 @@ internal static class TrackTransition
 
     private static bool Enabled(FrameworkElement target) =>
         target.IsVisible && SettingsService.Current.TrackTransitions &&
-        !SettingsService.Current.UltraLowPower && SystemParameters.ClientAreaAnimation;
+        SystemParameters.ClientAreaAnimation;
 
     public static void Title(FrameworkElement target)
     {
