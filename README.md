@@ -25,12 +25,16 @@ A minimalist, native **Windows 11 Fluent** media widget embedded directly on the
 ### Visual Touches
 * **Artwork-Tinted Accent:** The flyout's progress bar and active toggles take the dominant color of the album art (adjusted for light/dark theme), falling back to the Windows accent color.
 * **Scrolling Titles:** Long titles glide across the pill while you hover it.
+* **Optional Progress Line:** A thin line along the bottom of the pill in the accent color (off by default; ticks once a second only while playing).
 
 ### Rock-Solid Taskbar Integration
 * **Atomic Z-Order on `Shell_TrayWnd`:** Attached as an owned window of the taskbar (`GWLP_HWNDPARENT`) paired with an `EVENT_SYSTEM_FOREGROUND` hook to stay reliably above the taskbar without flickering.
 * **Explorer Restart Recovery:** Listens for `RegisterWindowMessage("TaskbarCreated")` to automatically re-attach and reposition if `explorer.exe` restarts.
-* **Fullscreen Auto-Hide:** Detects fullscreen games, videos, and presentations using `SHQueryUserNotificationState` and active monitor bounds.
-* **Alignment, Collision & DPI Awareness:** Respects `TaskbarAl` (centered vs. left-aligned taskbar), `TaskbarDa` (Widgets button), display changes, and dynamic DPI scaling (`OnDpiChanged`).
+* **Fullscreen Auto-Hide:** Registers as an appbar (without reserving space) to get `ABN_FULLSCREENAPP`, so it also hides when an app goes full screen in place (Chrome F11, fullscreen video), plus `SHQueryUserNotificationState` and monitor bounds for games and presentations.
+* **Auto-Hidden Taskbar:** When "Automatically hide the taskbar" is on, the pill slides away and back with the taskbar.
+* **Never Covers Your Icons:** Measures the taskbar buttons through UI Automation when windows open or close, and shortens the pill (down to artwork + play) when icons need the room.
+* **Sleep, Lock & Remote Desktop Recovery:** Reconnects to media sessions and re-reads the taskbar after resume, unlock or an RDP switch.
+* **Alignment & DPI Awareness:** Respects centered vs. left-aligned taskbars, the Widgets button, display changes, and dynamic DPI scaling (`OnDpiChanged`).
 
 ### Multi-Session GSMTC & Playback
 * **Apple Music Priority:** Uses `GetSessions()` and `SessionsChanged` so browser tabs don't hijack the widget while Apple Music is playing, with a discreet `< 1/2 >` session switcher inside the flyout when multiple sessions are active.
@@ -39,9 +43,9 @@ A minimalist, native **Windows 11 Fluent** media widget embedded directly on the
 * **Reliable Previous Track:** Automatically falls back to `VK_MEDIA_PREV_TRACK` when Apple Music reports `IsPreviousEnabled = False`.
 
 ### Settings
-* **Simple Tray Settings:** Everything lives in the System Tray menu as checkable items: start with Windows, language, color from artwork, scroll long titles, show on all taskbars and update checks. Stored in `%LocalAppData%\MediaPill\settings.json`.
+* **Simple Tray Settings:** Everything lives in the System Tray menu as checkable items: start with Windows, language, color from artwork, scroll long titles, progress line on the pill, hide when no media, show on all taskbars and update checks. Stored in `%LocalAppData%\MediaPill\settings.json`.
 * **Multi-Monitor:** Optionally adds a pill to every secondary taskbar (`Shell_SecondaryTrayWnd`), kept in sync on display changes and Explorer restarts.
-* **Update Notifications:** Checks GitHub Releases at most once a day and shows a tray notification when a newer version is available.
+* **One-Click Updates:** Checks GitHub Releases at most once a day. Clicking the notification (or **Install MediaPill x.y.z** in the tray menu) downloads the matching build, verifies it against the release's `SHA256SUMS.txt`, swaps the executable and restarts. If the folder isn't writable, the download page opens instead.
 
 ### Efficiency & System Tray
 * **0% Idle CPU:** All timers stop completely while the flyout is closed or playback is paused; opening the flyout computes the exact position instantaneously via `RawPositionMs + (UtcNow - TimelineLastUpdated)`.
@@ -61,6 +65,7 @@ A minimalist, native **Windows 11 Fluent** media widget embedded directly on the
 | **Scroll wheel** over taskbar widget | Change the **volume of the playing app** (per-app, like the Volume Mixer; shows `Volume NN%` briefly). Falls back to system volume if the app has no audio session |
 | **Right click** on taskbar widget | Skip to **Next track** (briefly flashes `>|`) |
 | **Click artwork or title** inside the flyout | Bring the source media application to the foreground |
+| **Keyboard** in the flyout | **Tab** between buttons, **Space** play / pause, **← / →** seek 5 s, **Ctrl + ← / →** previous / next track, **Enter** switch to the app, **Esc** close |
 | **Win + Alt + M** (or **Win + Alt + P** / **Ctrl + Shift + Alt + M** if taken) | Open / close the flyout from anywhere; the active shortcut is written to the log |
 | **Left click** on System Tray icon | Show / Hide the taskbar widget |
 | **Right click** on System Tray icon | Menu with **Show / Hide**, **Start with Windows**, **Language** (`English` / `Español`), the setting toggles, and **Exit** |
@@ -78,6 +83,18 @@ Download the latest release from **[GitHub Releases](https://github.com/JorgeB12
 2. *(Optional)* Right-click the **MediaPill** icon in the System Tray and enable **Start with Windows**.
 
 > **Note about Windows SmartScreen:** Because MediaPill is an open-source project without a commercial code-signing certificate, Windows Defender SmartScreen may display *"Windows protected your PC"* on first launch. If you trust the release (or prefer building from source below), click **More info** → **Run anyway**.
+
+---
+
+## Code Signing (maintainers)
+
+The release workflow can sign both executables through [SignPath Foundation](https://signpath.org) (free for open source), which removes the SmartScreen warning. It is skipped until it's configured:
+
+1. Apply to SignPath Foundation with this repository and create a project with a signing policy.
+2. In the project's artifact configuration, sign `portable/MediaPill.exe` and `standalone/MediaPill.exe` inside the uploaded zip.
+3. In the GitHub repository settings add the secret `SIGNPATH_API_TOKEN` and the variables `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG` and `SIGNPATH_SIGNING_POLICY_SLUG`.
+
+The next tagged release is then signed before it's zipped, and the build fails if a signature isn't valid.
 
 ---
 

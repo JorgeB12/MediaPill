@@ -78,6 +78,26 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
+            <!-- Optional thin progress line along the bottom edge (off by default) -->
+            <Border x:Name="PillProgressTrack"
+                    Grid.ColumnSpan="3"
+                    Height="2"
+                    CornerRadius="1"
+                    VerticalAlignment="Bottom"
+                    Margin="0,0,0,-4"
+                    Background="{DynamicResource ArtFallbackBgBrush}"
+                    IsHitTestVisible="False"
+                    Visibility="Collapsed">
+                <Border x:Name="PillProgressFill"
+                        CornerRadius="1"
+                        HorizontalAlignment="Stretch"
+                        RenderTransformOrigin="0,0.5">
+                    <Border.RenderTransform>
+                        <ScaleTransform x:Name="PillProgressScale" ScaleX="0"/>
+                    </Border.RenderTransform>
+                </Border>
+            </Border>
+
             <!-- Mini carátula con esquinas redondeadas limpias -->
             <Border x:Name="TaskbarArtworkBorder"
                     Grid.Column="0"

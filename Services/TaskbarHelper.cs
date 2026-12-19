@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Windows.Automation;
 using MediaPill.Helpers;
 using Microsoft.Win32;
 
@@ -195,4 +196,72 @@ internal static class TaskbarHelper
             return false;
         }
     }
+
+    /// <summary>True when "Automatically hide the taskbar" is on.</summary>
+    public static bool IsTaskbarAutoHide()
+    {
+        var data = new NativeMethods.AppBarData { CbSize = Marshal.SizeOf<NativeMethods.AppBarData>() };
+        var state = NativeMethods.SHAppBarMessage(NativeMethods.AbmGetState, ref data);
+        return ((long)state & NativeMethods.AbsAutoHide) != 0;
+    }
+
+    /// <summary>
+    /// Free horizontal span (physical pixels) where the pill can sit without covering taskbar buttons:
+    /// on a centered taskbar the gap left of the icons (after Widgets), on a left-aligned one the gap
+    /// between the last icon and the tray. Reads the buttons through UI Automation; slow-ish (tens of ms,
+    /// more the first time), so call it off the UI thread. Null when the layout can't be read.
+    /// </summary>
+    public static (int Left, int Right)? FindPillSlot(IntPtr taskbarHwnd, IntPtr selfHwnd, bool centered)
+    {
+        try
+        {
+            if (!NativeMethods.GetWindowRect(taskbarHwnd, out var tb)) return null;
+
+            var root = AutomationElement.FromHandle(taskbarHwnd);
+            var elements = root.FindAll(TreeScope.Descendants, Condition.TrueCondition);
+
+            var occupied = new List<(int L, int R)>();
+            foreach (AutomationElement e in elements)
+            {
+                var info = e.Current;
+                // Our own pill (owned by the taskbar) shows up in its tree: skip all of it
+                if (info.ProcessId == Environment.ProcessId || info.NativeWindowHandle == selfHwnd.ToInt32()) continue;
+                if (!IsTaskbarButton(info.ClassName, info.ControlType)) continue;
+
+                var r = info.BoundingRectangle;
+                if (r.IsEmpty || r.Width <= 0 || r.Width > (tb.Right - tb.Left) / 2.0) continue;
+                occupied.Add(((int)r.Left, (int)r.Right));
+            }
+
+            if (occupied.Count == 0) return null;
+            occupied.Sort((a, b) => a.L.CompareTo(b.L));
+
+            // Gaps between buttons, plus the edges of the taskbar
+            var gaps = new List<(int L, int R)>();
+            int cursor = tb.Left;
+            foreach (var (l, r) in occupied)
+            {
+                if (l > cursor) gaps.Add((cursor, l));
+                cursor = Math.Max(cursor, r);
+            }
+            if (tb.Right > cursor) gaps.Add((cursor, tb.Right));
+            if (gaps.Count == 0) return null;
+
+            // Centered: the first gap (left of Start, after Widgets). Left-aligned: the widest gap,
+            // which is the one between the app icons and the tray.
+            if (!centered) return gaps.MaxBy(g => g.R - g.L);
+            int minUseful = (tb.Bottom - tb.Top); // ignore slivers between buttons
+            return gaps.FirstOrDefault(g => g.R - g.L >= minUseful, gaps[0]);
+        }
+        catch (Exception ex)
+        {
+            Log.Debug("Could not read the taskbar layout", ex);
+            return null;
+        }
+    }
+
+    private static bool IsTaskbarButton(string className, ControlType type) =>
+        type == ControlType.Button ||
+        className.Contains("Button", StringComparison.OrdinalIgnoreCase) ||
+        className.EndsWith("AutomationPeer", StringComparison.Ordinal) && className != "Taskbar.TaskbarFrameAutomationPeer";
 }

@@ -12,6 +12,14 @@ internal static class NativeMethods
 
     public const uint EventSystemForeground = 0x0003;
     public const uint WinEventOutOfContext = 0x0000;
+    public const uint WinEventSkipOwnProcess = 0x0002;
+    public const uint EventObjectLocationChange = 0x800B;
+    public const int ObjIdWindow = 0;
+
+    // RegisterShellHookWindow notifications (wParam of the "SHELLHOOK" message)
+    public const int HshellWindowCreated = 1;
+    public const int HshellWindowDestroyed = 2;
+    public const int HshellWindowReplaced = 13;
 
     public static readonly IntPtr HwndTopMost = new(-1);
     public const uint SwpNoSize = 0x0001;
@@ -22,6 +30,8 @@ internal static class NativeMethods
     // full-screen apps and taskbar changes, with no polling.
     public const uint AbmNew = 0x00000000;
     public const uint AbmRemove = 0x00000001;
+    public const uint AbmGetState = 0x00000004;
+    public const int AbsAutoHide = 0x0000001;
     public const int AbnStateChange = 0x0000000;
     public const int AbnPosChanged = 0x0000001;
     public const int AbnFullScreenApp = 0x0000002;
@@ -224,4 +234,10 @@ internal static class NativeMethods
 
     [DllImport("shell32.dll")]
     public static extern UIntPtr SHAppBarMessage(uint dwMessage, ref AppBarData pData);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool RegisterShellHookWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern bool DeregisterShellHookWindow(IntPtr hWnd);
 }

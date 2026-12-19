@@ -52,9 +52,66 @@ public sealed class MediaService : IDisposable
         }
         catch (Exception ex)
         {
-            // GSMTC can be momentarily unavailable (e.g. right after logon)
+            // GSMTC can be momentarily unavailable (e.g. right after logon): try again shortly
             Log.Error("Could not initialize GSMTC session manager", ex);
+            _ = RetryStartAsync();
         }
+    }
+
+    private async Task RetryStartAsync()
+    {
+        foreach (var delay in new[] { 5, 15, 45 })
+        {
+            await Task.Delay(TimeSpan.FromSeconds(delay));
+            if (_disposed || _manager is not null) return;
+            await ReconnectAsync();
+        }
+    }
+
+    /// <summary>
+    /// Gets a fresh session manager and re-reads everything. Used after sleep, unlock or a remote
+    /// desktop reconnect, when the old manager's events can go quiet and the pill would show stale info.
+    /// </summary>
+    public async Task ReconnectAsync()
+    {
+        if (_disposed) return;
+
+        await _refreshLock.WaitAsync();
+        try
+        {
+            var fresh = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+
+            if (_manager is not null)
+            {
+                _manager.CurrentSessionChanged -= OnSessionsListChanged;
+                _manager.SessionsChanged -= OnSessionsListChanged;
+            }
+
+            // Drop the old session's handlers; the refresh below attaches to the current one again
+            AttachToSession(null);
+
+            _manager = fresh;
+            _manager.CurrentSessionChanged += OnSessionsListChanged;
+            _manager.SessionsChanged += OnSessionsListChanged;
+
+            _pollTimer ??= new System.Threading.Timer(
+                _ => _ = RefreshAsync(),
+                null,
+                Timeout.Infinite,
+                Timeout.Infinite);
+
+            Log.Info("Media sessions reconnected");
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("Could not reconnect to media sessions", ex);
+        }
+        finally
+        {
+            _refreshLock.Release();
+        }
+
+        await RefreshAsync();
     }
 
     /// <summary>

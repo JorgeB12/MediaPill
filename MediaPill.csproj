@@ -35,4 +35,12 @@
     <Resource Include="Assets\MediaPill.ico" />
   </ItemGroup>
 
+  <!-- Lets the in-app updater download the same flavor (standalone vs. portable) that is running -->
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>SelfContained</_Parameter1>
+      <_Parameter2>$(SelfContained)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+
 </Project>

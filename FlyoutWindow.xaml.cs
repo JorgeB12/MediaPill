@@ -37,6 +37,11 @@ public partial class FlyoutWindow : Window
 
     public event Action? FlyoutClosed;
 
+    /// <summary>Raised when the accent changes (new artwork, theme or setting); pills reuse it.</summary>
+    public event Action<System.Windows.Media.Brush>? AccentChanged;
+
+    public System.Windows.Media.Brush AccentBrush => (System.Windows.Media.Brush)Resources["AccentBrush"];
+
     public FlyoutWindow(MediaService mediaService, ThemeService themeService)
     {
         InitializeComponent();
@@ -85,19 +90,19 @@ public partial class FlyoutWindow : Window
 
     private void ApplyLocalization()
     {
-        PrevSessionButton.ToolTip = LocalizationService.PreviousSession;
-        NextSessionButton.ToolTip = LocalizationService.NextSession;
-        FlyoutPrevButton.ToolTip = LocalizationService.Previous;
-        FlyoutPlayButton.ToolTip = LocalizationService.PlayPause;
-        FlyoutNextButton.ToolTip = LocalizationService.Next;
-        FlyoutShuffleButton.ToolTip = LocalizationService.Shuffle;
+        Label(PrevSessionButton, LocalizationService.PreviousSession);
+        Label(NextSessionButton, LocalizationService.NextSession);
+        Label(FlyoutPrevButton, LocalizationService.Previous);
+        Label(FlyoutPlayButton, LocalizationService.PlayPause);
+        Label(FlyoutNextButton, LocalizationService.Next);
+        Label(FlyoutShuffleButton, LocalizationService.Shuffle);
         UpdateShuffleRepeat();
 
         if (_state.HasSession)
         {
             string focusTooltip = LocalizationService.SwitchToApp(_state.SourceDisplayName);
-            FlyoutTitleText.ToolTip = focusTooltip;
-            FlyoutArtworkBorder.ToolTip = focusTooltip;
+            Label(FlyoutTitleText, focusTooltip);
+            Label(FlyoutArtworkBorder, focusTooltip);
             if (string.IsNullOrWhiteSpace(_state.Title))
             {
                 FlyoutTitleText.Text = LocalizationService.NowPlaying;
@@ -217,8 +222,8 @@ public partial class FlyoutWindow : Window
         }
 
         string focusTooltip = LocalizationService.SwitchToApp(_state.SourceDisplayName);
-        FlyoutTitleText.ToolTip = focusTooltip;
-        FlyoutArtworkBorder.ToolTip = focusTooltip;
+        Label(FlyoutTitleText, focusTooltip);
+        Label(FlyoutArtworkBorder, focusTooltip);
 
         FlyoutTitleText.Text = string.IsNullOrWhiteSpace(_state.Title) ? LocalizationService.NowPlaying : _state.Title;
         FlyoutArtistText.Text = !string.IsNullOrWhiteSpace(_state.Artist)
@@ -254,12 +259,12 @@ public partial class FlyoutWindow : Window
             repeatOn ? "AccentBrush" : "TextSecondaryBrush");
         RepeatOneIcon.Visibility = _state.Repeat == Models.RepeatMode.Track ? Visibility.Visible : Visibility.Collapsed;
         RepeatAllIcon.Visibility = _state.Repeat == Models.RepeatMode.Track ? Visibility.Collapsed : Visibility.Visible;
-        FlyoutRepeatButton.ToolTip = _state.Repeat switch
+        Label(FlyoutRepeatButton, _state.Repeat switch
         {
             Models.RepeatMode.Track => LocalizationService.RepeatOne,
             Models.RepeatMode.List => LocalizationService.RepeatAll,
             _ => LocalizationService.RepeatOff
-        };
+        });
     }
 
     private static double ComputeInstantPositionMs(MediaState state) =>
@@ -445,6 +450,8 @@ public partial class FlyoutWindow : Window
         {
             Resources["AccentBrush"] = palette.Accent;
         }
+
+        AccentChanged?.Invoke(AccentBrush);
     }
 
     private static (byte R, byte G, byte B)? ExtractArtworkColor(BitmapSource source)
@@ -464,6 +471,60 @@ public partial class FlyoutWindow : Window
         {
             Log.Debug("Artwork color extraction failed", ex);
             return null;
+        }
+    }
+
+    /// <summary>Tooltip plus the name screen readers announce (icon-only buttons have no text otherwise).</summary>
+    private static void Label(FrameworkElement element, string text)
+    {
+        element.ToolTip = text;
+        System.Windows.Automation.AutomationProperties.SetName(element, text);
+    }
+
+    /// <summary>
+    /// Keyboard control: Esc closes, Space plays/pauses, Left/Right seek 5 s, Ctrl+Left/Right change
+    /// track, Enter switches to the source app. Tab moves between the buttons.
+    /// </summary>
+    private async void Flyout_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        bool onButton = e.OriginalSource is System.Windows.Controls.Button;
+        bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
+
+        switch (e.Key)
+        {
+            case Key.Escape:
+                e.Handled = true;
+                CloseFlyout();
+                break;
+
+            case Key.Space when !onButton && _state.HasSession:
+                e.Handled = true;
+                await _mediaService.PlayPauseAsync();
+                break;
+
+            case Key.Enter when !onButton && _state.HasSession:
+                e.Handled = true;
+                _mediaService.FocusSourceApp();
+                CloseFlyout();
+                break;
+
+            case Key.Left when ctrl && _state.HasSession:
+                e.Handled = true;
+                await _mediaService.PreviousAsync();
+                break;
+
+            case Key.Right when ctrl && _state.HasSession:
+                e.Handled = true;
+                await _mediaService.NextAsync();
+                break;
+
+            case Key.Left or Key.Right when _state.CanSeek && _state.DurationMs > 0:
+                e.Handled = true;
+                double step = e.Key == Key.Left ? -5000 : 5000;
+                _displayPositionMs = Math.Clamp(_displayPositionMs + step, 0, _state.DurationMs);
+                UpdateProgressVisuals();
+                await _mediaService.SeekAsync(_displayPositionMs);
+                break;
         }
     }
 

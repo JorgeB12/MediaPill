@@ -27,11 +27,16 @@ public partial class App : System.Windows.Application
     private Forms.ToolStripMenuItem? _marqueeItem;
     private Forms.ToolStripMenuItem? _allTaskbarsItem;
     private Forms.ToolStripMenuItem? _updatesItem;
+    private Forms.ToolStripMenuItem? _hideIdleItem;
+    private Forms.ToolStripMenuItem? _pillProgressItem;
     private Forms.ToolStripMenuItem? _exitItem;
     private Icon? _appIcon;
     private MainWindow? _mainWindow;
     private readonly List<MainWindow> _secondaryWindows = new();
-    private string? _pendingUpdateUrl;
+    private UpdateInfo? _pendingUpdate;
+    private bool _installingUpdate;
+    private Action? _balloonClickAction;
+    private Forms.ToolStripMenuItem? _installUpdateItem;
     private FlyoutWindow? _flyoutWindow;
     private MediaService? _mediaService;
     private ThemeService? _themeService;
@@ -46,7 +51,22 @@ public partial class App : System.Windows.Application
             createdNew: out bool createdNew);
         _ownsMutex = createdNew;
 
+        bool afterUpdate = e.Args.Any(a => string.Equals(a, "--updated", StringComparison.OrdinalIgnoreCase));
         if (!createdNew)
+        {
+            // Right after an update the previous copy may still be closing: wait for it briefly.
+            // (A copy that crashed leaves the mutex abandoned, which also hands it to us.)
+            try
+            {
+                _ownsMutex = _singleInstanceMutex.WaitOne(afterUpdate ? TimeSpan.FromSeconds(15) : TimeSpan.Zero);
+            }
+            catch (AbandonedMutexException)
+            {
+                _ownsMutex = true;
+            }
+        }
+
+        if (!_ownsMutex)
         {
             _singleInstanceMutex.Dispose();
             _singleInstanceMutex = null;
@@ -67,11 +87,19 @@ public partial class App : System.Windows.Application
         _mainWindow.Show();
 
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
+        Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
 
         SetupTrayIcon();
         SyncSecondaryPills();
         _ = CheckForUpdatesOnStartupAsync();
-        Log.Info($"MediaPill {typeof(App).Assembly.GetName().Version} started");
+        _ = UpdateService.CleanupAfterUpdateAsync();
+        Log.Info($"MediaPill {typeof(App).Assembly.GetName().Version} started{(afterUpdate ? " (just updated)" : string.Empty)}");
+
+        if (afterUpdate)
+        {
+            ShowBalloon(LocalizationService.UpdatedTitle, LocalizationService.UpdatedBody(UpdateService.CurrentVersion.ToString(3)), null);
+        }
 
         try
         {
@@ -97,6 +125,40 @@ public partial class App : System.Windows.Application
             {
                 SyncSecondaryPills();
             }
+        });
+    }
+
+    private void OnPowerModeChanged(object? sender, Microsoft.Win32.PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == Microsoft.Win32.PowerModes.Resume) RecoverAfterInterruption("resume");
+    }
+
+    private void OnSessionSwitch(object? sender, Microsoft.Win32.SessionSwitchEventArgs e)
+    {
+        if (e.Reason is Microsoft.Win32.SessionSwitchReason.SessionUnlock
+            or Microsoft.Win32.SessionSwitchReason.ConsoleConnect
+            or Microsoft.Win32.SessionSwitchReason.RemoteConnect
+            or Microsoft.Win32.SessionSwitchReason.SessionLogon)
+        {
+            RecoverAfterInterruption(e.Reason.ToString());
+        }
+    }
+
+    /// <summary>
+    /// After sleep, unlock or a remote desktop switch: media sessions and taskbar geometry may have
+    /// changed while we weren't looking. Wait for the shell to settle, then re-read everything.
+    /// </summary>
+    private void RecoverAfterInterruption(string reason)
+    {
+        Dispatcher.BeginInvoke(async () =>
+        {
+            Log.Info($"Refreshing after {reason}");
+            await Task.Delay(TimeSpan.FromSeconds(2));
+
+            if (_mediaService is not null) await _mediaService.ReconnectAsync();
+            SyncSecondaryPills();
+            _mainWindow?.RefreshPlacement();
+            foreach (var pill in _secondaryWindows) pill.RefreshPlacement();
         });
     }
 
@@ -168,13 +230,75 @@ public partial class App : System.Windows.Application
         SettingsService.Update(x => x with { LastUpdateCheck = DateTimeOffset.UtcNow });
         if (update is null || _trayIcon is null) return;
 
-        Log.Info($"Update available: {update.Tag}");
-        _pendingUpdateUrl = update.Url;
-        _trayIcon.ShowBalloonTip(
-            8000,
+        Log.Info($"Update available: {update.Tag} (installable in place: {update.CanInstall})");
+        _pendingUpdate = update;
+        UpdateTrayLocalization();
+
+        ShowBalloon(
             LocalizationService.UpdateAvailableTitle,
-            LocalizationService.UpdateAvailableBody(update.Version.ToString(3)),
-            Forms.ToolTipIcon.Info);
+            update.CanInstall
+                ? LocalizationService.UpdateAvailableBody(update.Version.ToString(3))
+                : LocalizationService.UpdateAvailableDownloadBody(update.Version.ToString(3)),
+            () => _ = InstallPendingUpdateAsync());
+    }
+
+    private void ShowBalloon(string title, string body, Action? onClick)
+    {
+        if (_trayIcon is null) return;
+        _balloonClickAction = onClick;
+        _trayIcon.ShowBalloonTip(8000, title, body, Forms.ToolTipIcon.Info);
+    }
+
+    /// <summary>
+    /// Downloads and verifies the new version, swaps the executable and restarts into it. If the
+    /// release can't be installed in place (missing files, no write access to the folder), the
+    /// download page opens instead.
+    /// </summary>
+    private async Task InstallPendingUpdateAsync()
+    {
+        var update = _pendingUpdate;
+        if (update is null || _installingUpdate) return;
+
+        if (!update.CanInstall)
+        {
+            UpdateService.OpenInBrowser(update.Url);
+            return;
+        }
+
+        _installingUpdate = true;
+        if (_trayIcon is not null) _trayIcon.Text = LocalizationService.Updating;
+        if (_installUpdateItem is not null) _installUpdateItem.Enabled = false;
+
+        try
+        {
+            string exe = await Task.Run(() => UpdateService.InstallAsync(update));
+            Log.Info($"Installed {update.Tag}; restarting");
+
+            // Close the single-instance mutex completely so the new copy (even an older build that
+            // doesn't wait for it) starts as the only instance, then leave
+            if (_singleInstanceMutex is not null)
+            {
+                if (_ownsMutex) _singleInstanceMutex.ReleaseMutex();
+                _singleInstanceMutex.Dispose();
+                _singleInstanceMutex = null;
+                _ownsMutex = false;
+            }
+
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, "--updated") { UseShellExecute = false });
+            Shutdown();
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Could not install {update.Tag}", ex);
+            ShowBalloon(LocalizationService.UpdateFailedTitle, LocalizationService.UpdateFailedBody, null);
+            UpdateService.OpenInBrowser(update.Url);
+        }
+        finally
+        {
+            _installingUpdate = false;
+            if (_trayIcon is not null) _trayIcon.Text = "MediaPill";
+            if (_installUpdateItem is not null) _installUpdateItem.Enabled = true;
+        }
     }
 
     private void RegisterGlobalExceptionHandlers()
@@ -267,8 +391,12 @@ public partial class App : System.Windows.Application
         _marqueeItem = SettingToggle(s => s.TitleMarquee, (s, on) => s with { TitleMarquee = on }, itemPadding);
         _allTaskbarsItem = SettingToggle(s => s.ShowOnAllTaskbars, (s, on) => s with { ShowOnAllTaskbars = on }, itemPadding);
         _updatesItem = SettingToggle(s => s.CheckForUpdates, (s, on) => s with { CheckForUpdates = on }, itemPadding);
+        _hideIdleItem = SettingToggle(s => s.HideWhenNoMedia, (s, on) => s with { HideWhenNoMedia = on }, itemPadding);
+        _pillProgressItem = SettingToggle(s => s.ShowPillProgress, (s, on) => s with { ShowPillProgress = on }, itemPadding);
         menu.Items.Add(_artworkAccentItem);
         menu.Items.Add(_marqueeItem);
+        menu.Items.Add(_pillProgressItem);
+        menu.Items.Add(_hideIdleItem);
         menu.Items.Add(_allTaskbarsItem);
         menu.Items.Add(_updatesItem);
 
@@ -285,6 +413,10 @@ public partial class App : System.Windows.Application
         _languageMenu.DropDown.Opened += (_, _) => RoundCorners(_languageMenu.DropDown.Handle);
         menu.Items.Add(_languageMenu);
         menu.Items.Add(new Forms.ToolStripSeparator());
+
+        _installUpdateItem = Item(string.Empty, '\uE896', (_, _) => _ = InstallPendingUpdateAsync());
+        _installUpdateItem.Visible = false;
+        menu.Items.Add(_installUpdateItem);
 
         _exitItem = Item(LocalizationService.Exit, '\uE7E8', (_, _) => Shutdown());
         menu.Items.Add(_exitItem);
@@ -309,10 +441,7 @@ public partial class App : System.Windows.Application
             ContextMenuStrip = menu
         };
 
-        _trayIcon.BalloonTipClicked += (_, _) =>
-        {
-            if (_pendingUpdateUrl is not null) UpdateService.OpenInBrowser(_pendingUpdateUrl);
-        };
+        _trayIcon.BalloonTipClicked += (_, _) => _balloonClickAction?.Invoke();
         _trayIcon.MouseClick += (_, args) =>
         {
             if (args.Button == Forms.MouseButtons.Left)
@@ -334,7 +463,7 @@ public partial class App : System.Windows.Application
             ReplaceImage(item, _trayRenderer.Icon(glyph, iconPx, color));
         }
 
-        foreach (var toggle in new[] { _startupItem, _artworkAccentItem, _marqueeItem, _allTaskbarsItem, _updatesItem })
+        foreach (var toggle in new[] { _startupItem, _artworkAccentItem, _marqueeItem, _pillProgressItem, _hideIdleItem, _allTaskbarsItem, _updatesItem })
         {
             if (toggle is not null) ReplaceImage(toggle, _trayRenderer.Checkbox(toggle.Checked, iconPx));
         }
@@ -396,7 +525,17 @@ public partial class App : System.Windows.Application
         if (_marqueeItem is not null) _marqueeItem.Text = LocalizationService.TitleMarquee;
         if (_allTaskbarsItem is not null) _allTaskbarsItem.Text = LocalizationService.ShowOnAllTaskbars;
         if (_updatesItem is not null) _updatesItem.Text = LocalizationService.CheckForUpdates;
+        if (_hideIdleItem is not null) _hideIdleItem.Text = LocalizationService.HideWhenNoMedia;
+        if (_pillProgressItem is not null) _pillProgressItem.Text = LocalizationService.ShowPillProgress;
         if (_exitItem is not null) _exitItem.Text = LocalizationService.Exit;
+        if (_installUpdateItem is not null)
+        {
+            _installUpdateItem.Visible = _pendingUpdate is not null;
+            if (_pendingUpdate is not null)
+            {
+                _installUpdateItem.Text = LocalizationService.InstallUpdate(_pendingUpdate.Version.ToString(3));
+            }
+        }
 
         bool isSpanish = LocalizationService.CurrentLanguage == AppLanguage.Spanish;
         if (_langEnglishItem is not null) _langEnglishItem.Checked = !isSpanish;
@@ -447,6 +586,8 @@ public partial class App : System.Windows.Application
         LocalizationService.LanguageChanged -= OnLanguageChanged;
         SettingsService.Changed -= OnSettingsChanged;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
 
         foreach (var pill in _secondaryWindows) pill.Close();
         _secondaryWindows.Clear();

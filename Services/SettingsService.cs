@@ -27,6 +27,9 @@ public sealed record AppSettings
     /// <summary>Hide the pill when there is no media session at all (instead of showing the idle note icon).</summary>
     public bool HideWhenNoMedia { get; init; }
 
+    /// <summary>Thin progress line along the bottom of the pill, in the accent color.</summary>
+    public bool ShowPillProgress { get; init; }
+
     public PillClickAction MiddleClickAction { get; init; } = PillClickAction.PlayPause;
     public PillClickAction RightClickAction { get; init; } = PillClickAction.Next;
 

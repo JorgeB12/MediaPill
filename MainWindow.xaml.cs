@@ -57,6 +57,13 @@ public partial class MainWindow : Window
     private bool _suppressNextFlyoutOpen;
     private bool _hiddenByUser;
     private bool _hiddenByFullscreen;
+    private bool _hiddenByAutoHide;
+    private IntPtr _taskbarMoveHook = IntPtr.Zero;
+    private readonly NativeMethods.WinEventDelegate _taskbarMoveCallback;
+    private uint _shellHookMsg;
+    private readonly DispatcherTimer _layoutTimer;
+    private readonly DispatcherTimer _pillProgressTimer;
+    private bool _layoutMeasuring;
 
     public bool IsHiddenByUser => _hiddenByUser;
 
@@ -68,7 +75,15 @@ public partial class MainWindow : Window
 
     public IntPtr SecondaryTaskbarHandle => _secondaryTaskbarHwnd;
 
-    private const double ActiveTaskbarWidth = 236.0;
+    private const double MaxActiveWidth = 236.0;
+    private const double CompactActiveWidth = 76.0; // artwork + play button only
+    private const double MinWidthWithText = 150.0;
+
+    /// <summary>Current width while media is present: shrinks when taskbar icons leave less room.</summary>
+    private double _activeWidth = MaxActiveWidth;
+
+    /// <summary>Free span on the taskbar (DIPs) measured through UI Automation, or null if unknown.</summary>
+    private (double Left, double Right)? _slotDips;
 
     public MainWindow(
         MediaService mediaService,
@@ -114,6 +129,18 @@ public partial class MainWindow : Window
         };
 
         _winEventCallback = OnForegroundChanged;
+        _taskbarMoveCallback = OnTaskbarMoved;
+
+        // Debounce for re-measuring the taskbar after windows open/close (icons animate in and out)
+        _layoutTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+        _layoutTimer.Tick += (_, _) => MeasureTaskbarLayout();
+
+        // Runs only while the progress line is on, visible, and something is playing
+        _pillProgressTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _pillProgressTimer.Tick += (_, _) => UpdatePillProgress();
+
+        _flyoutWindow.AccentChanged += OnAccentChanged;
+        PillProgressFill.Background = _flyoutWindow.AccentBrush;
 
         SourceInitialized += (_, _) =>
         {
@@ -126,6 +153,16 @@ public partial class MainWindow : Window
             AttachToTaskbarPosition();
             UpdateHotkeyRegistration();
             RegisterAppBar();
+            UpdateAutoHideTracking();
+
+            // Window created/destroyed notifications tell us when taskbar buttons come and go
+            var selfHwnd = new WindowInteropHelper(this).Handle;
+            _shellHookMsg = NativeMethods.RegisterWindowMessage("SHELLHOOK");
+            if (!NativeMethods.RegisterShellHookWindow(selfHwnd))
+            {
+                _shellHookMsg = 0;
+            }
+            ScheduleLayoutMeasure(TimeSpan.FromMilliseconds(200));
 
             _foregroundHook = NativeMethods.SetWinEventHook(
                 NativeMethods.EventSystemForeground,
@@ -151,6 +188,14 @@ public partial class MainWindow : Window
         {
             _skipFlashTimer.Stop();
             _volumeFlashTimer.Stop();
+            _layoutTimer.Stop();
+            _pillProgressTimer.Stop();
+            _flyoutWindow.AccentChanged -= OnAccentChanged;
+            StopAutoHideTracking();
+            if (_shellHookMsg != 0)
+            {
+                NativeMethods.DeregisterShellHookWindow(new WindowInteropHelper(this).Handle);
+            }
             if (_hotkeyRegistered)
             {
                 NativeMethods.UnregisterHotKey(new WindowInteropHelper(this).Handle, FlyoutHotkeyId);
@@ -192,6 +237,7 @@ public partial class MainWindow : Window
             {
                 StopTitleMarquee();
             }
+            UpdatePillProgress();
         });
     }
 
@@ -255,6 +301,7 @@ public partial class MainWindow : Window
     private void ApplyLocalization()
     {
         TaskbarPlayButton.ToolTip = LocalizationService.PlayPause;
+        System.Windows.Automation.AutomationProperties.SetName(TaskbarPlayButton, LocalizationService.PlayPause);
         TaskbarTitleText.Text = _state.HasSession
             ? (string.IsNullOrWhiteSpace(_state.Title) ? LocalizationService.NowPlaying : _state.Title)
             : LocalizationService.NoMediaPlaying;
@@ -296,6 +343,16 @@ public partial class MainWindow : Window
             return IntPtr.Zero;
         }
 
+        if (_shellHookMsg != 0 && (uint)msg == _shellHookMsg)
+        {
+            int code = wParam.ToInt32() & 0x7FFF;
+            if (code is NativeMethods.HshellWindowCreated or NativeMethods.HshellWindowDestroyed or NativeMethods.HshellWindowReplaced)
+            {
+                ScheduleLayoutMeasure();
+            }
+            return IntPtr.Zero;
+        }
+
         if (_appBarCallbackMsg != 0 && (uint)msg == _appBarCallbackMsg)
         {
             switch (wParam.ToInt32())
@@ -308,7 +365,9 @@ public partial class MainWindow : Window
                     Dispatcher.BeginInvoke(() =>
                     {
                         AttachToTaskbarPosition();
+                        UpdateAutoHideTracking();
                         ReassertTopmostAfterShellRedraw();
+                        ScheduleLayoutMeasure();
                     }, DispatcherPriority.Background);
                     break;
             }
@@ -328,7 +387,10 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(() =>
             {
                 AttachToTaskbarPosition();
+                StopAutoHideTracking(); // explorer's process changed
+                UpdateAutoHideTracking();
                 UpdateFullscreenVisibility();
+                ScheduleLayoutMeasure(TimeSpan.FromSeconds(1));
             }, DispatcherPriority.Background);
         }
 
@@ -339,6 +401,7 @@ public partial class MainWindow : Window
     {
         base.OnDpiChanged(oldDpi, newDpi);
         Dispatcher.BeginInvoke(AttachToTaskbarPosition, DispatcherPriority.Loaded);
+        ScheduleLayoutMeasure();
     }
 
     public void SetUserHidden(bool hidden)
@@ -347,17 +410,12 @@ public partial class MainWindow : Window
         if (_hiddenByUser)
         {
             _flyoutWindow.CloseFlyout();
-            Hide();
         }
         else
         {
             UpdateFullscreenVisibility();
-            if (!_hiddenByFullscreen)
-            {
-                Show();
-                AttachToTaskbarPosition();
-            }
         }
+        ApplyWindowVisibility();
     }
 
     private void OnForegroundChanged(
@@ -441,8 +499,6 @@ public partial class MainWindow : Window
 
     private void UpdateFullscreenVisibility()
     {
-        if (_hiddenByUser) return;
-
         var selfHwnd = new WindowInteropHelper(this).Handle;
         var taskbarHwnd = GetTaskbarHandle();
         bool isFullscreen = TaskbarHelper.IsFullscreenAppActive(selfHwnd, taskbarHwnd);
@@ -452,16 +508,194 @@ public partial class MainWindow : Window
             _hiddenByFullscreen = true;
             Log.Debug("Full-screen app detected: hiding pill");
             _flyoutWindow.CloseFlyout();
-            Hide();
+            ApplyWindowVisibility();
         }
         else if (!isFullscreen && _hiddenByFullscreen)
         {
             _hiddenByFullscreen = false;
             Log.Debug("Full-screen app gone: showing pill");
+            ApplyWindowVisibility();
+        }
+    }
+
+    /// <summary>Single place that shows/hides the window: hidden by the user, by a full-screen app,
+    /// or because an auto-hidden taskbar slid away.</summary>
+    private void ApplyWindowVisibility()
+    {
+        bool show = !_hiddenByUser && !_hiddenByFullscreen && !_hiddenByAutoHide;
+        if (show && !IsVisible)
+        {
             Show();
             AttachToTaskbarPosition();
+            SyncWithTaskbarSlide();
             ReassertTopmostAfterShellRedraw();
+            UpdatePillProgress();
         }
+        else if (!show && IsVisible)
+        {
+            Hide();
+            _pillProgressTimer.Stop();
+        }
+    }
+
+    /// <summary>Re-reads everything about the taskbar; used after sleep, unlock or a remote session.</summary>
+    public void RefreshPlacement()
+    {
+        AttachToTaskbarPosition();
+        UpdateAutoHideTracking();
+        UpdateFullscreenVisibility();
+        ReassertTopmostAfterShellRedraw();
+        ScheduleLayoutMeasure();
+    }
+
+    // ---- Auto-hidden taskbar -------------------------------------------------------------------
+
+    /// <summary>
+    /// With "automatically hide the taskbar" on, the taskbar slides off screen; follow it (and hide
+    /// with it) by watching its position. The hook only exists while auto-hide is on, and only for
+    /// explorer's windows.
+    /// </summary>
+    private void UpdateAutoHideTracking()
+    {
+        var taskbar = GetTaskbarHandle();
+        bool autoHide = taskbar != IntPtr.Zero && TaskbarHelper.IsTaskbarAutoHide();
+
+        if (autoHide && _taskbarMoveHook == IntPtr.Zero)
+        {
+            NativeMethods.GetWindowThreadProcessId(taskbar, out uint explorerPid);
+            _taskbarMoveHook = NativeMethods.SetWinEventHook(
+                NativeMethods.EventObjectLocationChange,
+                NativeMethods.EventObjectLocationChange,
+                IntPtr.Zero,
+                _taskbarMoveCallback,
+                explorerPid,
+                0,
+                NativeMethods.WinEventOutOfContext | NativeMethods.WinEventSkipOwnProcess);
+            Log.Info("Taskbar auto-hide is on: following the taskbar");
+        }
+        else if (!autoHide)
+        {
+            StopAutoHideTracking();
+        }
+
+        SyncWithTaskbarSlide();
+    }
+
+    private void StopAutoHideTracking()
+    {
+        if (_taskbarMoveHook != IntPtr.Zero)
+        {
+            NativeMethods.UnhookWinEvent(_taskbarMoveHook);
+            _taskbarMoveHook = IntPtr.Zero;
+        }
+
+        if (_hiddenByAutoHide)
+        {
+            _hiddenByAutoHide = false;
+            ApplyWindowVisibility();
+        }
+    }
+
+    private void OnTaskbarMoved(
+        IntPtr hWinEventHook,
+        uint eventType,
+        IntPtr hwnd,
+        int idObject,
+        int idChild,
+        uint dwEventThread,
+        uint dwmsEventTime)
+    {
+        if (idObject != NativeMethods.ObjIdWindow || hwnd != GetTaskbarHandle()) return;
+        SyncWithTaskbarSlide();
+    }
+
+    /// <summary>Hides the pill while less than half of the taskbar is on screen; otherwise rides along.</summary>
+    private void SyncWithTaskbarSlide()
+    {
+        bool hidden = false;
+        var taskbar = GetTaskbarHandle();
+
+        if (_taskbarMoveHook != IntPtr.Zero && taskbar != IntPtr.Zero && NativeMethods.GetWindowRect(taskbar, out var tb))
+        {
+            var monitor = NativeMethods.MonitorFromWindow(taskbar, NativeMethods.MonitorDefaultToNearest);
+            var info = new NativeMethods.MonitorInfo { CbSize = System.Runtime.InteropServices.Marshal.SizeOf<NativeMethods.MonitorInfo>() };
+            if (NativeMethods.GetMonitorInfo(monitor, ref info))
+            {
+                var mon = info.RcMonitor;
+                int visibleHeight = Math.Min(tb.Bottom, mon.Bottom) - Math.Max(tb.Top, mon.Top);
+                hidden = visibleHeight < (tb.Bottom - tb.Top) / 2;
+
+                if (!hidden && IsVisible)
+                {
+                    double scaleY = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice.M22 ?? 1.0;
+                    Top = tb.Top * scaleY;
+                    _lastTaskbarTopDips = Top;
+                }
+            }
+        }
+
+        if (hidden != _hiddenByAutoHide)
+        {
+            _hiddenByAutoHide = hidden;
+            ApplyWindowVisibility();
+        }
+    }
+
+    // ---- Room next to the taskbar icons --------------------------------------------------------
+
+    private void ScheduleLayoutMeasure(TimeSpan? delay = null)
+    {
+        _layoutTimer.Stop();
+        _layoutTimer.Interval = delay ?? TimeSpan.FromMilliseconds(600);
+        _layoutTimer.Start();
+    }
+
+    /// <summary>
+    /// Measures the free gap next to the taskbar buttons (off the UI thread) and sizes the pill to fit:
+    /// full width when there is room, shorter as icons pile up, and artwork + play only when tight.
+    /// </summary>
+    private async void MeasureTaskbarLayout()
+    {
+        _layoutTimer.Stop();
+        if (_layoutMeasuring)
+        {
+            ScheduleLayoutMeasure();
+            return;
+        }
+
+        var taskbar = GetTaskbarHandle();
+        var self = new WindowInteropHelper(this).Handle;
+        if (taskbar == IntPtr.Zero || self == IntPtr.Zero) return;
+
+        bool centered = TaskbarHelper.IsTaskbarCentered();
+        double scaleX = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice.M11 ?? 1.0;
+
+        (int Left, int Right)? slot;
+        _layoutMeasuring = true;
+        try
+        {
+            slot = await Task.Run(() => TaskbarHelper.FindPillSlot(taskbar, self, centered));
+        }
+        finally
+        {
+            _layoutMeasuring = false;
+        }
+
+        _slotDips = slot is { } s ? (s.Left * scaleX, s.Right * scaleX) : null;
+
+        double available = _slotDips is { } d ? d.Right - d.Left - 18.0 : MaxActiveWidth;
+        double width = available >= MinWidthWithText
+            ? Math.Floor(Math.Min(MaxActiveWidth, available))
+            : CompactActiveWidth;
+
+        if (Math.Abs(width - _activeWidth) >= 1 || slot is not null)
+        {
+            _activeWidth = width;
+            UpdateVisualState();
+            AttachToTaskbarPosition();
+        }
+
+        Log.Debug($"Taskbar slot (primary={IsPrimary}) = {(_slotDips is { } x ? $"{x.Left:0}-{x.Right:0}" : "unknown")} DIPs -> width {_activeWidth:0}");
     }
 
     private void OnDisplaySettingsChanged(object? sender, EventArgs e)
@@ -522,11 +756,13 @@ public partial class MainWindow : Window
 
             double tbTop = tbRect.Top * scaleY;
             double tbHeight = Math.Max(40.0, (tbRect.Bottom - tbRect.Top) * scaleY);
-            double widgetWidth = _state.HasSession ? ActiveTaskbarWidth : IdleTaskbarWidth;
+            double widgetWidth = _state.HasSession ? _activeWidth : IdleTaskbarWidth;
 
             Height = tbHeight;
             Width = widgetWidth + WindowHorizontalPadding;
-            Left = TaskbarHelper.CalculateSafeLeftDips(taskbarHwnd, tbRect, scaleX, widgetWidth, IsPrimary);
+            Left = _slotDips is { } slot
+                ? (TaskbarHelper.IsTaskbarCentered() ? slot.Left + 8.0 : slot.Right - widgetWidth - 10.0)
+                : TaskbarHelper.CalculateSafeLeftDips(taskbarHwnd, tbRect, scaleX, widgetWidth, IsPrimary);
             Top = tbTop;
             _lastTaskbarTopDips = tbTop;
             Log.Debug($"Attached (primary={IsPrimary}) tb=[{tbRect.Left},{tbRect.Top},{tbRect.Right},{tbRect.Bottom}] scale={scaleX:0.###} -> L={Left:0.#} T={Top:0.#} W={Width:0.#} H={Height:0.#}");
@@ -574,6 +810,7 @@ public partial class MainWindow : Window
         _flyoutWindow.UpdateMedia(_state, forceResync);
 
         UpdateVisualState();
+        UpdatePillProgress();
 
         // The window width follows the pill (idle vs. active), so re-attach whenever presence flips
         if (sessionPresenceChanged)
@@ -725,9 +962,9 @@ public partial class MainWindow : Window
         }
         else
         {
-            TaskbarPill.Width = ActiveTaskbarWidth;
+            TaskbarPill.Width = _activeWidth;
             TaskbarPill.Opacity = 1.0;
-            TaskbarMetaPanel.Visibility = Visibility.Visible;
+            TaskbarMetaPanel.Visibility = _activeWidth >= MinWidthWithText ? Visibility.Visible : Visibility.Collapsed;
             TaskbarPlayButton.Visibility = Visibility.Visible;
         }
     }
@@ -825,6 +1062,37 @@ public partial class MainWindow : Window
             System.Windows.Media.Brushes.Black,
             VisualTreeHelper.GetDpi(this).PixelsPerDip);
         return formatted.WidthIncludingTrailingWhitespace;
+    }
+
+    private void OnAccentChanged(System.Windows.Media.Brush accent)
+    {
+        Dispatcher.BeginInvoke(() => PillProgressFill.Background = accent);
+    }
+
+    /// <summary>Shows/updates the optional progress line; ticks once a second only while it's useful.</summary>
+    private void UpdatePillProgress()
+    {
+        bool enabled = SettingsService.Current.ShowPillProgress && _state.HasSession && _state.DurationMs > 0;
+        PillProgressTrack.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+
+        if (!enabled)
+        {
+            _pillProgressTimer.Stop();
+            return;
+        }
+
+        double position = TimelineMath.InstantPosition(
+            _state.RawPositionMs,
+            _state.PositionMs,
+            _state.DurationMs,
+            _state.TimelineLastUpdated,
+            _state.IsPlaying,
+            DateTimeOffset.UtcNow);
+        PillProgressScale.ScaleX = Math.Clamp(position / _state.DurationMs, 0, 1);
+
+        bool tick = _state.IsPlaying && IsVisible;
+        if (tick && !_pillProgressTimer.IsEnabled) _pillProgressTimer.Start();
+        else if (!tick) _pillProgressTimer.Stop();
     }
 
     private void StopTitleMarquee()

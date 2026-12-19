@@ -74,10 +74,23 @@ public static class LocalizationService
     public static string ArtworkAccent => IsSpanish ? "Color de la carátula" : "Color from artwork";
     public static string TitleMarquee => IsSpanish ? "Desplazar títulos largos" : "Scroll long titles";
     public static string ShowOnAllTaskbars => IsSpanish ? "Mostrar en todas las barras de tareas" : "Show on all taskbars";
+    public static string HideWhenNoMedia => IsSpanish ? "Ocultar cuando no hay música" : "Hide when no media";
+    public static string ShowPillProgress => IsSpanish ? "Barra de progreso en la píldora" : "Progress bar on the pill";
     public static string CheckForUpdates => IsSpanish ? "Buscar actualizaciones" : "Check for updates";
     public static string UpdateAvailableTitle => IsSpanish ? "Actualización disponible" : "Update available";
     public static string UpdateAvailableBody(string version) =>
+        IsSpanish ? $"MediaPill {version} está disponible. Haz clic para instalarla." : $"MediaPill {version} is available. Click to install it.";
+    public static string UpdateAvailableDownloadBody(string version) =>
         IsSpanish ? $"MediaPill {version} está disponible. Haz clic para descargarla." : $"MediaPill {version} is available. Click to download it.";
+    public static string InstallUpdate(string version) =>
+        IsSpanish ? $"Instalar MediaPill {version}" : $"Install MediaPill {version}";
+    public static string Updating => IsSpanish ? "Actualizando MediaPill…" : "Updating MediaPill…";
+    public static string UpdatedTitle => IsSpanish ? "MediaPill actualizado" : "MediaPill updated";
+    public static string UpdatedBody(string version) =>
+        IsSpanish ? $"Ahora tienes la versión {version}." : $"You're now on version {version}.";
+    public static string UpdateFailedTitle => IsSpanish ? "No se pudo actualizar" : "Couldn't update";
+    public static string UpdateFailedBody =>
+        IsSpanish ? "Se abrió la página de descarga para instalarla a mano." : "The download page was opened so you can install it manually.";
     public static string TrackBy(string title, string artist) =>
         string.IsNullOrWhiteSpace(artist) ? title : (IsSpanish ? $"{title} de {artist}" : $"{title} by {artist}");
     public static string Exit => IsSpanish ? "Salir" : "Exit";
