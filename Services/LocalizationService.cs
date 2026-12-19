@@ -69,7 +69,21 @@ public static class LocalizationService
     public static string ShowHide => IsSpanish ? "Mostrar / Ocultar" : "Show / Hide";
     public static string StartWithWindows => IsSpanish ? "Iniciar con Windows" : "Start with Windows";
     public static string Language => IsSpanish ? "Idioma" : "Language";
-    /// <summary>Inline translation helper for one-off UI strings.</summary>
+    public static string UltraLowPower => IsSpanish ? "Consumo ultrabajo" : "Ultra low power";
+    public static string TrackTransitions => IsSpanish ? "Transiciones entre canciones" : "Track transitions";
+    public static string ArtworkBackground => IsSpanish ? "Fondo de la carátula" : "Artwork gradient";
+    public static string ShowSourceBadge => IsSpanish ? "Icono del reproductor" : "Player icon";
+    public static string Sources => IsSpanish ? "Fuentes multimedia" : "Media sources";
+    public static string Automatic => IsSpanish ? "Selección automática" : "Automatic selection";
+    public static string MusicOnly => IsSpanish ? "Solo apps de música" : "Music apps only";
+    public static string Ignore => IsSpanish ? "Ignorar aplicaciones" : "Ignore apps";
+    public static string PauseOnDisconnect => IsSpanish ? "Pausar al desconectar auriculares" : "Pause on headphone disconnect";
+    public static string ResumeOnReconnect => IsSpanish ? "Reanudar al reconectar (5 min)" : "Resume on reconnect (5 min)";
+    public static string Output => IsSpanish ? "Salida de audio" : "Audio output";
+    public static string SoundSettings => IsSpanish ? "Configuración de sonido" : "Sound settings";
+    public static string Back => IsSpanish ? "Volver" : "Back";
+    public static string NoOutputs => IsSpanish ? "Sin salidas disponibles" : "No outputs available";
+    public static string SwitchFailed => IsSpanish ? "No se pudo cambiar la salida" : "Couldn't switch output";
 
     public static string ArtworkAccent => IsSpanish ? "Color de la carátula" : "Color from artwork";
     public static string TitleMarquee => IsSpanish ? "Desplazar títulos largos" : "Scroll long titles";

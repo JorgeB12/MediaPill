@@ -16,11 +16,13 @@ public partial class App : System.Windows.Application
     private Forms.NotifyIcon? _trayIcon;
     private readonly TrayMenuRenderer _trayRenderer = new();
     private readonly Dictionary<Forms.ToolStripItem, char> _trayGlyphs = new();
+    private readonly Dictionary<Forms.ToolStripMenuItem, Func<string>> _options = new();
     private Forms.ToolStripMenuItem? _headerItem;
     private Forms.ToolStripMenuItem? _nowPlayingItem;
     private Forms.ToolStripMenuItem? _showHideItem;
     private Forms.ToolStripMenuItem? _startupItem;
     private Forms.ToolStripMenuItem? _languageMenu;
+    private Forms.ToolStripMenuItem? _sourcesMenu;
     private Forms.ToolStripMenuItem? _langEnglishItem;
     private Forms.ToolStripMenuItem? _langSpanishItem;
     private Forms.ToolStripMenuItem? _artworkAccentItem;
@@ -39,6 +41,9 @@ public partial class App : System.Windows.Application
     private Forms.ToolStripMenuItem? _installUpdateItem;
     private FlyoutWindow? _flyoutWindow;
     private MediaService? _mediaService;
+    private AudioOutputs? _audioOutputs;
+    private Forms.ToolStripMenuItem? _resumeItem;
+    private Forms.ToolStripMenuItem? _transitionsItem;
     private ThemeService? _themeService;
 
     protected override async void OnStartup(StartupEventArgs e)
@@ -78,7 +83,9 @@ public partial class App : System.Windows.Application
 
         _themeService = new ThemeService();
         _mediaService = new MediaService();
-        _flyoutWindow = new FlyoutWindow(_mediaService, _themeService);
+        _audioOutputs = new AudioOutputs(_mediaService);
+        _audioOutputs.Configure();
+        _flyoutWindow = new FlyoutWindow(_mediaService, _themeService) { Outputs = _audioOutputs };
         _mediaService.PriorityAppKey = SettingsService.Current.PriorityApp;
         SettingsService.Changed += OnSettingsChanged;
 
@@ -115,7 +122,8 @@ public partial class App : System.Windows.Application
     {
         Dispatcher.BeginInvoke(() =>
         {
-            if (previous.PriorityApp != next.PriorityApp && _mediaService is not null)
+            if (_mediaService is not null && (previous.PriorityApp != next.PriorityApp ||
+                previous.IgnoredApps != next.IgnoredApps || previous.MusicOnly != next.MusicOnly))
             {
                 _mediaService.PriorityAppKey = next.PriorityApp;
                 _ = _mediaService.RefreshAsync();
@@ -125,6 +133,8 @@ public partial class App : System.Windows.Application
             {
                 SyncSecondaryPills();
             }
+            if (previous.PauseOnDisconnect != next.PauseOnDisconnect ||
+                previous.ResumeOnReconnect != next.ResumeOnReconnect) _audioOutputs?.Configure();
         });
     }
 
@@ -156,6 +166,7 @@ public partial class App : System.Windows.Application
             await Task.Delay(TimeSpan.FromSeconds(2));
 
             if (_mediaService is not null) await _mediaService.ReconnectAsync();
+            _audioOutputs?.Configure();
             SyncSecondaryPills();
             _mainWindow?.RefreshPlacement();
             foreach (var pill in _secondaryWindows) pill.RefreshPlacement();
@@ -218,13 +229,14 @@ public partial class App : System.Windows.Application
     private async Task CheckForUpdatesOnStartupAsync()
     {
         var settings = SettingsService.Current;
-        if (!settings.CheckForUpdates || DateTimeOffset.UtcNow - settings.LastUpdateCheck < TimeSpan.FromDays(1))
+        if (settings.UltraLowPower || !settings.CheckForUpdates || DateTimeOffset.UtcNow - settings.LastUpdateCheck < TimeSpan.FromDays(1))
         {
             return;
         }
 
         // Don't compete with startup work (or a fresh logon's network setup)
         await Task.Delay(TimeSpan.FromSeconds(45));
+        if (SettingsService.Current.UltraLowPower || !SettingsService.Current.CheckForUpdates) return;
 
         var update = await UpdateService.CheckAsync();
         SettingsService.Update(x => x with { LastUpdateCheck = DateTimeOffset.UtcNow });
@@ -387,6 +399,26 @@ public partial class App : System.Windows.Application
         };
         menu.Items.Add(_startupItem);
 
+        Forms.ToolStripMenuItem Option(Func<string> label, Func<AppSettings, bool> read, Func<AppSettings, bool, AppSettings> write)
+        {
+            var item = SettingToggle(read, write, itemPadding);
+            _options.Add(item, label);
+            menu.Items.Add(item);
+            return item;
+        }
+        Option(() => LocalizationService.UltraLowPower, s => s.UltraLowPower, (s, on) => s with { UltraLowPower = on });
+        _transitionsItem = Option(() => LocalizationService.TrackTransitions, s => s.TrackTransitions, (s, on) => s with { TrackTransitions = on });
+        Option(() => LocalizationService.ArtworkBackground, s => s.ArtworkBackground, (s, on) => s with { ArtworkBackground = on });
+        Option(() => LocalizationService.ShowSourceBadge, s => s.ShowSourceBadge, (s, on) => s with { ShowSourceBadge = on });
+        Option(() => LocalizationService.PauseOnDisconnect, s => s.PauseOnDisconnect, (s, on) => s with { PauseOnDisconnect = on });
+        _resumeItem = Option(() => LocalizationService.ResumeOnReconnect, s => s.ResumeOnReconnect, (s, on) => s with { ResumeOnReconnect = on });
+        _sourcesMenu = Item(LocalizationService.Sources, '\uE8D6');
+        _sourcesMenu.DropDown.Renderer = _trayRenderer;
+        _sourcesMenu.DropDown.Font = menu.Font;
+        _sourcesMenu.DropDownItems.Add("…");
+        _sourcesMenu.DropDownOpening += (_, _) => PopulateSources(_sourcesMenu);
+        menu.Items.Add(_sourcesMenu);
+
         _artworkAccentItem = SettingToggle(s => s.ArtworkAccent, (s, on) => s with { ArtworkAccent = on }, itemPadding);
         _marqueeItem = SettingToggle(s => s.TitleMarquee, (s, on) => s with { TitleMarquee = on }, itemPadding);
         _allTaskbarsItem = SettingToggle(s => s.ShowOnAllTaskbars, (s, on) => s with { ShowOnAllTaskbars = on }, itemPadding);
@@ -451,9 +483,45 @@ public partial class App : System.Windows.Application
         };
     }
 
+    private void PopulateSources(Forms.ToolStripMenuItem menu)
+    {
+        if (_mediaService is not { } media) return;
+        var settings = SettingsService.Current;
+        var items = menu.DropDownItems;
+        foreach (var item in items.Cast<Forms.ToolStripItem>().ToArray()) item.Dispose();
+        items.Clear();
+
+        items.Add(new Forms.ToolStripMenuItem(LocalizationService.Automatic, null,
+            async (_, _) => await media.UseAutomaticSelectionAsync()) { Checked = !media.IsPinned });
+        items.Add(new Forms.ToolStripMenuItem(LocalizationService.MusicOnly, null,
+            (_, _) => SettingsService.Update(s => s with { MusicOnly = !s.MusicOnly }))
+            { Checked = settings.MusicOnly, ToolTipText = "Apple Music, Spotify, TIDAL, YouTube Music" });
+        items.Add(new Forms.ToolStripSeparator());
+        items.Add(new Forms.ToolStripMenuItem(LocalizationService.Ignore) { Enabled = false });
+
+        var keys = KnownApps.All.Select(a => a.Key).Concat(media.GetSourceKeys()).Concat(settings.IgnoredApps)
+            .Where(k => !string.IsNullOrWhiteSpace(k)).Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (string key in keys)
+        {
+            var label = KnownApps.All.FirstOrDefault(a => a.Key == key)?.DisplayName ?? KnownApps.GetDisplayName(key);
+            var comparer = StringComparer.OrdinalIgnoreCase;
+            items.Add(new Forms.ToolStripMenuItem(label.Replace("&", "&&"), null, (_, _) =>
+                SettingsService.Update(s => s with
+                {
+                    IgnoredApps = s.IgnoredApps.Contains(key, comparer)
+                        ? s.IgnoredApps.Where(k => !comparer.Equals(k, key)).ToArray()
+                        : [.. s.IgnoredApps, key]
+                })) { Checked = settings.IgnoredApps.Contains(key, comparer) });
+        }
+    }
+
     /// <summary>Re-renders icons and checkboxes for the current Windows theme and setting states.</summary>
     private void RefreshTrayVisuals()
     {
+        if (_updatesItem is not null) _updatesItem.Enabled = !SettingsService.Current.UltraLowPower;
+        if (_transitionsItem is not null) _transitionsItem.Enabled = !SettingsService.Current.UltraLowPower;
+        if (_resumeItem is not null) _resumeItem.Enabled = SettingsService.Current.PauseOnDisconnect;
+        if (_marqueeItem is not null) _marqueeItem.Enabled = !SettingsService.Current.UltraLowPower;
         _trayRenderer.IsLight = _themeService?.Current.IsLightTheme ?? false;
         int iconPx = (int)Math.Round(16 * _trayRenderer.Scale);
 
@@ -463,7 +531,7 @@ public partial class App : System.Windows.Application
             ReplaceImage(item, _trayRenderer.Icon(glyph, iconPx, color));
         }
 
-        foreach (var toggle in new[] { _startupItem, _artworkAccentItem, _marqueeItem, _pillProgressItem, _hideIdleItem, _allTaskbarsItem, _updatesItem })
+        foreach (var toggle in new[] { _startupItem, _artworkAccentItem, _marqueeItem, _pillProgressItem, _hideIdleItem, _allTaskbarsItem, _updatesItem }.Concat(_options.Keys))
         {
             if (toggle is not null) ReplaceImage(toggle, _trayRenderer.Checkbox(toggle.Checked, iconPx));
         }
@@ -518,9 +586,11 @@ public partial class App : System.Windows.Application
 
     private void UpdateTrayLocalization()
     {
+        foreach (var (item, label) in _options) item.Text = label();
         if (_showHideItem is not null) _showHideItem.Text = LocalizationService.ShowHide;
         if (_startupItem is not null) _startupItem.Text = LocalizationService.StartWithWindows;
         if (_languageMenu is not null) _languageMenu.Text = LocalizationService.Language;
+        if (_sourcesMenu is not null) _sourcesMenu.Text = LocalizationService.Sources;
         if (_artworkAccentItem is not null) _artworkAccentItem.Text = LocalizationService.ArtworkAccent;
         if (_marqueeItem is not null) _marqueeItem.Text = LocalizationService.TitleMarquee;
         if (_allTaskbarsItem is not null) _allTaskbarsItem.Text = LocalizationService.ShowOnAllTaskbars;
@@ -608,6 +678,7 @@ public partial class App : System.Windows.Application
         _mainWindow?.Close();
         _mainWindow = null;
 
+        _audioOutputs?.Dispose();
         _mediaService?.Dispose();
         _mediaService = null;
 

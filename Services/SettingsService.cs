@@ -15,6 +15,15 @@ public enum PillClickAction
 /// <summary>User preferences. Records are immutable: change them with <c>with</c> + <see cref="SettingsService.Update"/>.</summary>
 public sealed record AppSettings
 {
+    public bool UltraLowPower { get; init; }
+    public bool TrackTransitions { get; init; } = true;
+    public bool ArtworkBackground { get; init; }
+    public bool ShowSourceBadge { get; init; } = true;
+    public bool PauseOnDisconnect { get; init; }
+    public bool ResumeOnReconnect { get; init; }
+    public bool MusicOnly { get; init; }
+    public string[] IgnoredApps { get; init; } = [];
+
     /// <summary>Tint the progress bar and toggles with the album artwork's color.</summary>
     public bool ArtworkAccent { get; init; } = true;
 
@@ -79,7 +88,8 @@ public static class SettingsService
 
     private static AppSettings Normalize(AppSettings s) => s with
     {
-        PriorityApp = s.PriorityApp ?? string.Empty
+        PriorityApp = s.PriorityApp ?? string.Empty,
+        IgnoredApps = s.IgnoredApps ?? []
     };
 
     private static AppSettings Load()

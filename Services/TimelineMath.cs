@@ -3,6 +3,10 @@ namespace MediaPill.Services;
 /// <summary>Pure playback-position math shared by the media service and the flyout progress bar.</summary>
 public static class TimelineMath
 {
+    public static bool ShouldAnimateProgress(bool visible, bool hasSession, bool playing,
+        bool ultraLowPower, double positionMs, double durationMs) =>
+        visible && hasSession && playing && !ultraLowPower && positionMs < durationMs && durationMs > 0;
+
     /// <summary>
     /// Converts raw GSMTC timeline properties into (raw position, interpolated position, duration) in ms.
     /// GSMTC only updates Position occasionally, so while playing we add the time elapsed since

@@ -53,6 +53,17 @@ public static class KnownApps
 
     public static bool IsAppleMusic(string? appId) => Match(appId)?.Key == AppleMusicKey;
 
+    public static string FilterKey(string appId) => Match(appId)?.Key ?? appId;
+
+    public static bool IsAllowed(string appId, bool musicOnly, string[] ignoredApps)
+    {
+        if (!musicOnly && ignoredApps.Length == 0) return true;
+        var known = Match(appId);
+        if (musicOnly && known?.Key is not (AppleMusicKey or "spotify" or "youtubemusic" or "tidal"))
+            return false;
+        return !ignoredApps.Contains(known?.Key ?? appId, StringComparer.OrdinalIgnoreCase);
+    }
+
     /// <summary>True if <paramref name="appId"/> belongs to the app identified by <paramref name="key"/>.</summary>
     public static bool Is(string? appId, string? key) =>
         !string.IsNullOrEmpty(key) &&

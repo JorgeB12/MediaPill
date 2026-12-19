@@ -116,6 +116,12 @@
                       VerticalAlignment="Center"/>
             </Border>
 
+            <Border x:Name="TaskbarOldArtwork" Width="30" Height="30" CornerRadius="4"
+                    IsHitTestVisible="False" Opacity="0"/>
+            <Border x:Name="TaskbarBadge" Width="14" Height="14" CornerRadius="7" Padding="1"
+                    HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-3,-2"
+                    Background="#FF202020" IsHitTestVisible="False" Visibility="Collapsed"/>
+
             <!-- Metadata; a fade on the right edge is added in code only when the text reaches the play button -->
             <Grid x:Name="TaskbarMetaPanel"
                   Grid.Column="1"

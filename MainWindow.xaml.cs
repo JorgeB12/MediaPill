@@ -62,7 +62,6 @@ public partial class MainWindow : Window
     private readonly NativeMethods.WinEventDelegate _taskbarMoveCallback;
     private uint _shellHookMsg;
     private readonly DispatcherTimer _layoutTimer;
-    private readonly DispatcherTimer _pillProgressTimer;
     private bool _layoutMeasuring;
 
     public bool IsHiddenByUser => _hiddenByUser;
@@ -135,10 +134,6 @@ public partial class MainWindow : Window
         _layoutTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
         _layoutTimer.Tick += (_, _) => MeasureTaskbarLayout();
 
-        // Runs only while the progress line is on, visible, and something is playing
-        _pillProgressTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _pillProgressTimer.Tick += (_, _) => UpdatePillProgress();
-
         _flyoutWindow.AccentChanged += OnAccentChanged;
         PillProgressFill.Background = _flyoutWindow.AccentBrush;
 
@@ -189,7 +184,6 @@ public partial class MainWindow : Window
             _skipFlashTimer.Stop();
             _volumeFlashTimer.Stop();
             _layoutTimer.Stop();
-            _pillProgressTimer.Stop();
             _flyoutWindow.AccentChanged -= OnAccentChanged;
             StopAutoHideTracking();
             if (_shellHookMsg != 0)
@@ -233,10 +227,11 @@ public partial class MainWindow : Window
             {
                 UpdateHotkeyRegistration();
             }
-            if (!next.TitleMarquee)
+            if (!next.TitleMarquee || next.UltraLowPower)
             {
                 StopTitleMarquee();
             }
+            if (previous.ShowSourceBadge != next.ShowSourceBadge) SourceBadge.Update(TaskbarBadge, _state.SourceAppId);
             UpdatePillProgress();
         });
     }
@@ -534,7 +529,7 @@ public partial class MainWindow : Window
         else if (!show && IsVisible)
         {
             Hide();
-            _pillProgressTimer.Stop();
+            StopTitleMarquee();
         }
     }
 
@@ -787,13 +782,24 @@ public partial class MainWindow : Window
     private void ApplyMediaState(MediaState incoming, bool forceResync)
     {
         bool sessionPresenceChanged = incoming.HasSession != _state.HasSession;
+        bool metadataChanged = sessionPresenceChanged || incoming.Title != _state.Title ||
+            incoming.Artist != _state.Artist || incoming.Album != _state.Album ||
+            incoming.SourceAppId != _state.SourceAppId;
         _state = incoming;
+
+        if (IsPrimary) _flyoutWindow.UpdateMedia(_state, forceResync);
+        UpdatePillProgress();
+        UpdatePlaybackIcon();
+        UpdateThumbnail(_state.HasSession ? _state.ThumbnailBytes : null);
+        if (!metadataChanged && !forceResync) return;
+        SourceBadge.Update(TaskbarBadge, _state.SourceAppId);
 
         string newTitle = _state.HasSession
             ? (string.IsNullOrWhiteSpace(_state.Title) ? LocalizationService.NowPlaying : _state.Title)
             : LocalizationService.NoMediaPlaying;
         bool titleChanged = newTitle != TaskbarTitleText.Text;
         TaskbarTitleText.Text = newTitle;
+        if (titleChanged && _state.HasSession && !forceResync) TrackTransition.Title(TaskbarMetaPanel);
 
         UpdateArtistLine();
 
@@ -804,13 +810,7 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(StartTitleMarquee, DispatcherPriority.Loaded);
         }
 
-        UpdateThumbnail(_state.HasSession ? _state.ThumbnailBytes : null);
-        UpdatePlaybackIcon();
-
-        _flyoutWindow.UpdateMedia(_state, forceResync);
-
         UpdateVisualState();
-        UpdatePillProgress();
 
         // The window width follows the pill (idle vs. active), so re-attach whenever presence flips
         if (sessionPresenceChanged)
@@ -929,6 +929,7 @@ public partial class MainWindow : Window
             brush.Freeze();
 
             _lastThumbnailRef = bytes;
+            TrackTransition.Artwork(TaskbarOldArtwork, TaskbarArtworkBorder.Background);
             TaskbarArtworkBorder.Background = brush;
             TaskbarArtworkFallback.Visibility = Visibility.Collapsed;
         }
@@ -973,6 +974,7 @@ public partial class MainWindow : Window
     {
         _isTaskbarHovered = true;
         UpdateVisualState();
+        UpdatePillProgress();
         StartTitleMarquee();
     }
 
@@ -984,13 +986,15 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Scrolls a title that doesn't fit: pause, glide left at a reading pace, pause, snap back, repeat.
+    /// Scrolls a title once per hover.
     /// Runs only while hovered, so there is no idle CPU cost.
     /// </summary>
     private void StartTitleMarquee()
     {
         StopTitleMarquee();
-        if (!_state.HasSession || !SettingsService.Current.TitleMarquee) return;
+        if (!_isTaskbarHovered || !TaskbarMetaPanel.IsVisible || !_state.HasSession ||
+            !SettingsService.Current.TitleMarquee || SettingsService.Current.UltraLowPower ||
+            !SystemParameters.ClientAreaAnimation) return;
 
         // The right edge is covered by the fade-out mask
         double visibleWidth = TaskbarMetaPanel.ActualWidth - TitleFadeWidth;
@@ -999,13 +1003,13 @@ public partial class MainWindow : Window
 
         const double pixelsPerSecond = 32.0;
         var start = TimeSpan.FromMilliseconds(700);
-        var glide = TimeSpan.FromSeconds(overflow / pixelsPerSecond);
+        var glide = TimeSpan.FromSeconds(Math.Min(12, overflow / pixelsPerSecond));
         var hold = TimeSpan.FromMilliseconds(1200);
         var back = TimeSpan.FromMilliseconds(250);
 
         var anim = new System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames
         {
-            RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever
+            FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop
         };
         anim.KeyFrames.Add(new System.Windows.Media.Animation.DiscreteDoubleKeyFrame(0, TimeSpan.Zero));
         anim.KeyFrames.Add(new System.Windows.Media.Animation.LinearDoubleKeyFrame(0, start));
@@ -1069,17 +1073,13 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(() => PillProgressFill.Background = accent);
     }
 
-    /// <summary>Shows/updates the optional progress line; ticks once a second only while it's useful.</summary>
+    /// <summary>Snapshot on media, visibility and pointer events. No per-monitor clock.</summary>
     private void UpdatePillProgress()
     {
         bool enabled = SettingsService.Current.ShowPillProgress && _state.HasSession && _state.DurationMs > 0;
         PillProgressTrack.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
 
-        if (!enabled)
-        {
-            _pillProgressTimer.Stop();
-            return;
-        }
+        if (!enabled) return;
 
         double position = TimelineMath.InstantPosition(
             _state.RawPositionMs,
@@ -1089,10 +1089,6 @@ public partial class MainWindow : Window
             _state.IsPlaying,
             DateTimeOffset.UtcNow);
         PillProgressScale.ScaleX = Math.Clamp(position / _state.DurationMs, 0, 1);
-
-        bool tick = _state.IsPlaying && IsVisible;
-        if (tick && !_pillProgressTimer.IsEnabled) _pillProgressTimer.Start();
-        else if (!tick) _pillProgressTimer.Stop();
     }
 
     private void StopTitleMarquee()
