@@ -33,6 +33,8 @@
 
   <ItemGroup>
     <Resource Include="Assets\MediaPill.ico" />
+    <Resource Include="Assets\MediaPill.png" />
+    <InternalsVisibleTo Include="MediaPill.WindowsTests" />
   </ItemGroup>
 
   <!-- Lets the in-app updater download the same flavor (standalone vs. portable) that is running -->

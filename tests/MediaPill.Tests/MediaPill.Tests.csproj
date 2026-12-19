@@ -10,6 +10,8 @@
   <!-- Pure logic files are linked directly so tests don't depend on WPF / WinRT. -->
   <ItemGroup>
     <Compile Include="..\..\Services\KnownApps.cs" Link="Linked\KnownApps.cs" />
+    <Compile Include="..\..\Services\HeadphonePolicy.cs" Link="Linked\HeadphonePolicy.cs" />
+    <Compile Include="..\..\Services\OutputSwitch.cs" Link="Linked\OutputSwitch.cs" />
     <Compile Include="..\..\Services\SessionSelector.cs" Link="Linked\SessionSelector.cs" />
     <Compile Include="..\..\Services\TimelineMath.cs" Link="Linked\TimelineMath.cs" />
     <Compile Include="..\..\Services\ArtworkColor.cs" Link="Linked\ArtworkColor.cs" />

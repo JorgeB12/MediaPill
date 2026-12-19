@@ -21,11 +21,14 @@ public partial class FlyoutWindow : Window
     private readonly MediaService _mediaService;
     private readonly ThemeService _themeService;
     private readonly DispatcherTimer _progressTimer;
+    internal AudioOutputs? Outputs { get; init; }
 
     private MediaState _state = MediaState.Empty;
     private double _displayPositionMs;
+    private long _lastProgressTick;
     private byte[]? _lastThumbnailRef;
     private (byte R, byte G, byte B)? _artworkColor;
+    private (byte R, byte G, byte B)? _secondaryColor;
     private double _anchorLeftDips;
     private double _anchorTaskbarTopDips;
     private bool _isScrubbing;
@@ -54,6 +57,10 @@ public partial class FlyoutWindow : Window
             Interval = TimeSpan.FromMilliseconds(100)
         };
         _progressTimer.Tick += ProgressTimer_Tick;
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible) _progressTimer.Stop();
+        };
 
         _themeService.ThemeChanged += OnThemeChanged;
         SettingsService.Changed += OnSettingsChanged;
@@ -73,6 +80,7 @@ public partial class FlyoutWindow : Window
 
         Closed += (_, _) =>
         {
+            CloseOutputs();
             _progressTimer.Stop();
             _themeService.ThemeChanged -= OnThemeChanged;
             SettingsService.Changed -= OnSettingsChanged;
@@ -96,6 +104,10 @@ public partial class FlyoutWindow : Window
         Label(FlyoutPlayButton, LocalizationService.PlayPause);
         Label(FlyoutNextButton, LocalizationService.Next);
         Label(FlyoutShuffleButton, LocalizationService.Shuffle);
+        Label(OutputButton, LocalizationService.Output);
+        Label(OutputBack, LocalizationService.Back);
+        OutputHeading.Text = LocalizationService.Output;
+        SoundSettingsButton.Content = LocalizationService.SoundSettings;
         UpdateShuffleRepeat();
 
         if (_state.HasSession)
@@ -170,7 +182,6 @@ public partial class FlyoutWindow : Window
         Resources["TrackBgBrush"] = palette.TrackBg;
         Resources["ArtFallbackBgBrush"] = palette.ArtFallbackBg;
         Resources["ArtFallbackIconBrush"] = palette.ArtFallbackIcon;
-        Resources["FlyoutTintBrush"] = palette.FlyoutTintBg;
 
         if (_lastThumbnailRef is null)
         {
@@ -190,19 +201,37 @@ public partial class FlyoutWindow : Window
             incoming.Album != _state.Album;
 
         bool playStateChanged = incoming.IsPlaying != _state.IsPlaying;
+        bool onlyTimeline = !trackChanged && !playStateChanged && !forceResync &&
+            incoming.SessionCount == _state.SessionCount && incoming.SessionIndex == _state.SessionIndex &&
+            incoming.CanSeek == _state.CanSeek && incoming.DurationMs == _state.DurationMs &&
+            incoming.CanShuffle == _state.CanShuffle && incoming.IsShuffleActive == _state.IsShuffleActive &&
+            incoming.CanRepeat == _state.CanRepeat && incoming.Repeat == _state.Repeat &&
+            ReferenceEquals(incoming.ThumbnailBytes, _state.ThumbnailBytes);
         _state = incoming;
+        if (trackChanged || forceResync) SourceBadge.Update(FlyoutBadge, _state.SourceAppId);
 
         if (!_state.HasSession)
         {
             CloseFlyout();
+            UpdateThumbnail(null);
             return;
         }
+        if (onlyTimeline && !PlayerPanel.IsVisible) return;
 
         double incomingInstantPos = ComputeInstantPositionMs(incoming);
         double drift = Math.Abs(incomingInstantPos - _displayPositionMs);
-        if (!_isScrubbing && (forceResync || trackChanged || playStateChanged || !incoming.IsPlaying || drift > 1500.0))
+        if (!_isScrubbing && (forceResync || trackChanged || playStateChanged || !incoming.IsPlaying ||
+            SettingsService.Current.UltraLowPower || drift > 1500.0 || _displayPositionMs >= incoming.DurationMs))
         {
             _displayPositionMs = incomingInstantPos;
+            _lastProgressTick = Environment.TickCount64;
+        }
+
+        if (onlyTimeline)
+        {
+            UpdateProgressVisuals();
+            SyncTimerState();
+            return;
         }
 
         // Selector discreto de sesiones GSMTC (solo visible cuando hay >1 sesión activa)
@@ -226,6 +255,7 @@ public partial class FlyoutWindow : Window
         Label(FlyoutArtworkBorder, focusTooltip);
 
         FlyoutTitleText.Text = string.IsNullOrWhiteSpace(_state.Title) ? LocalizationService.NowPlaying : _state.Title;
+        if (trackChanged && !forceResync) TrackTransition.Title(FlyoutTitleText);
         FlyoutArtistText.Text = !string.IsNullOrWhiteSpace(_state.Artist)
             ? _state.Artist
             : (!string.IsNullOrWhiteSpace(_state.Album) ? _state.Album : _state.SourceDisplayName);
@@ -285,7 +315,7 @@ public partial class FlyoutWindow : Window
 
         // Calcular posición instantánea al abrir la tarjeta antes de arrancar el timer de 100ms
         _displayPositionMs = ComputeInstantPositionMs(_state);
-        _mediaService.SetActivePolling(true);
+        _ = _mediaService.RefreshAsync();
 
         Height = _state.SessionCount > 1 ? MultiSessionHeight : SingleSessionHeight;
 
@@ -295,21 +325,20 @@ public partial class FlyoutWindow : Window
         Left = Math.Clamp(_anchorLeftDips, minLeft, maxLeft);
         Top = Math.Max(8.0, _anchorTaskbarTopDips - Height - 10.0);
 
-        ContentRoot.Opacity = 0;
-        SlideTransform.Y = 14;
+        ContentRoot.Opacity = 1;
+        SlideTransform.Y = 0;
 
         Show();
         Activate();
 
-        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-        ContentRoot.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150))
+        if (SystemParameters.ClientAreaAnimation && !SettingsService.Current.UltraLowPower)
         {
-            EasingFunction = ease
-        });
-        SlideTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(160))
-        {
-            EasingFunction = ease
-        });
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            ContentRoot.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150))
+                { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+            SlideTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(160))
+                { EasingFunction = ease, FillBehavior = FillBehavior.Stop });
+        }
 
         Dispatcher.BeginInvoke(UpdateProgressVisuals, DispatcherPriority.Loaded);
         SyncTimerState();
@@ -320,17 +349,24 @@ public partial class FlyoutWindow : Window
         if (!IsVisible) return;
 
         _isScrubbing = false;
+        CloseOutputs();
         _progressTimer.Stop();
-        _mediaService.SetActivePolling(false);
+        ContentRoot.BeginAnimation(OpacityProperty, null);
+        SlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
         Hide();
         FlyoutClosed?.Invoke();
     }
 
     private void SyncTimerState()
     {
-        if (IsVisible && _state.HasSession && _state.IsPlaying)
+        if (TimelineMath.ShouldAnimateProgress(IsVisible && PlayerPanel.IsVisible, _state.HasSession, _state.IsPlaying,
+            SettingsService.Current.UltraLowPower, _displayPositionMs, _state.DurationMs))
         {
-            if (!_progressTimer.IsEnabled) _progressTimer.Start();
+            if (!_progressTimer.IsEnabled)
+            {
+                _lastProgressTick = Environment.TickCount64;
+                _progressTimer.Start();
+            }
         }
         else
         {
@@ -340,19 +376,13 @@ public partial class FlyoutWindow : Window
 
     private void ProgressTimer_Tick(object? sender, EventArgs e)
     {
-        if (!IsVisible || !_state.HasSession || !_state.IsPlaying)
-        {
-            _progressTimer.Stop();
-            return;
-        }
-
+        long now = Environment.TickCount64;
+        long elapsed = now - _lastProgressTick;
+        _lastProgressTick = now;
         if (_isScrubbing) return;
-
-        if (_state.DurationMs > 0 && _displayPositionMs < _state.DurationMs)
-        {
-            _displayPositionMs = Math.Min(_state.DurationMs, _displayPositionMs + 100.0);
-            UpdateProgressVisuals();
-        }
+        _displayPositionMs = Math.Min(_state.DurationMs, _displayPositionMs + elapsed);
+        UpdateProgressVisuals();
+        SyncTimerState();
     }
 
     private void UpdateProgressVisuals()
@@ -379,6 +409,7 @@ public partial class FlyoutWindow : Window
     {
         if (bytes is null || bytes.Length == 0)
         {
+            if (_lastThumbnailRef is null) return;
             _lastThumbnailRef = null;
             _artworkColor = null;
             ApplyAccent(_themeService.Current);
@@ -411,6 +442,7 @@ public partial class FlyoutWindow : Window
             brush.Freeze();
 
             _lastThumbnailRef = bytes;
+            TrackTransition.Artwork(FlyoutOldArtwork, FlyoutArtworkBorder.Background);
             FlyoutArtworkBorder.Background = brush;
             FlyoutArtworkFallback.Visibility = Visibility.Collapsed;
 
@@ -431,7 +463,13 @@ public partial class FlyoutWindow : Window
     /// <summary>Progress bar and active toggles use the artwork's color, or the Windows accent as fallback.</summary>
     private void OnSettingsChanged(AppSettings previous, AppSettings next)
     {
-        if (previous.ArtworkAccent != next.ArtworkAccent)
+        if (previous.ShowSourceBadge != next.ShowSourceBadge)
+            Dispatcher.BeginInvoke(() => SourceBadge.Update(FlyoutBadge, _state.SourceAppId));
+        if (previous.UltraLowPower != next.UltraLowPower)
+        {
+            Dispatcher.BeginInvoke(() => UpdateMedia(_state, forceResync: true));
+        }
+        if (previous.ArtworkAccent != next.ArtworkAccent || previous.ArtworkBackground != next.ArtworkBackground)
         {
             Dispatcher.BeginInvoke(() => ApplyAccent(_themeService.Current));
         }
@@ -439,23 +477,37 @@ public partial class FlyoutWindow : Window
 
     private void ApplyAccent(ThemePalette palette)
     {
+        Resources["FlyoutTintBrush"] = ArtworkTint(palette);
+        var next = palette.Accent;
         if (_artworkColor is { } c && SettingsService.Current.ArtworkAccent)
         {
             var (r, g, b) = ArtworkColor.ForTheme(c, palette.IsLightTheme);
             var brush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
             brush.Freeze();
-            Resources["AccentBrush"] = brush;
-        }
-        else
-        {
-            Resources["AccentBrush"] = palette.Accent;
+            next = brush;
         }
 
+        Resources["AccentBrush"] = TrackTransition.Accent(PlayerPanel, (SolidColorBrush)AccentBrush, next);
         AccentChanged?.Invoke(AccentBrush);
     }
 
-    private static (byte R, byte G, byte B)? ExtractArtworkColor(BitmapSource source)
+    private System.Windows.Media.Brush ArtworkTint(ThemePalette palette)
     {
+        if (!SettingsService.Current.ArtworkBackground || _artworkColor is not { } primary ||
+            SystemParameters.HighContrast) return palette.FlyoutTintBg;
+
+        var start = ArtworkColor.Background(_secondaryColor ?? primary, palette.IsLightTheme, subtle: true);
+        var end = ArtworkColor.Background(primary, palette.IsLightTheme, subtle: false);
+        var gradient = new LinearGradientBrush(
+            System.Windows.Media.Color.FromArgb(225, start.R, start.G, start.B),
+            System.Windows.Media.Color.FromArgb(225, end.R, end.G, end.B), -25);
+        gradient.Freeze();
+        return gradient;
+    }
+
+    private (byte R, byte G, byte B)? ExtractArtworkColor(BitmapSource source)
+    {
+        _secondaryColor = null;
         try
         {
             // Downsample to 24 px wide: plenty for a dominant color, and costs microseconds
@@ -465,7 +517,7 @@ public partial class FlyoutWindow : Window
             int stride = bgra.PixelWidth * 4;
             var pixels = new byte[stride * bgra.PixelHeight];
             bgra.CopyPixels(pixels, stride, 0);
-            return ArtworkColor.Dominant(pixels) ?? ArtworkColor.Monochrome;
+            return ArtworkColor.Dominant(pixels, out _secondaryColor) ?? ArtworkColor.Monochrome;
         }
         catch (Exception ex)
         {
@@ -487,6 +539,15 @@ public partial class FlyoutWindow : Window
     /// </summary>
     private async void Flyout_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
+        if (OutputPanel.IsVisible)
+        {
+            if (e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                OutputBack_Click(sender, e);
+            }
+            return;
+        }
         bool onButton = e.OriginalSource is System.Windows.Controls.Button;
         bool ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
 
@@ -521,11 +582,86 @@ public partial class FlyoutWindow : Window
             case Key.Left or Key.Right when _state.CanSeek && _state.DurationMs > 0:
                 e.Handled = true;
                 double step = e.Key == Key.Left ? -5000 : 5000;
+                if (SettingsService.Current.UltraLowPower) _displayPositionMs = ComputeInstantPositionMs(_state);
                 _displayPositionMs = Math.Clamp(_displayPositionMs + step, 0, _state.DurationMs);
                 UpdateProgressVisuals();
+                SyncTimerState();
                 await _mediaService.SeekAsync(_displayPositionMs);
                 break;
         }
+    }
+
+    private void OutputButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (Outputs is null) return;
+        PlayerPanel.Visibility = Visibility.Collapsed;
+        OutputPanel.Visibility = Visibility.Visible;
+        SyncTimerState();
+        Outputs.DevicesChanged += RenderOutputs;
+        Outputs.SetPickerOpen(true);
+        RenderOutputs();
+        OutputBack.Focus();
+    }
+
+    private void RenderOutputs()
+    {
+        if (Outputs is null) return;
+        OutputHeading.Text = LocalizationService.Output;
+        OutputList.Children.Clear();
+        foreach (var output in Outputs.Devices)
+        {
+            var item = new System.Windows.Controls.Button
+            {
+                Style = (Style)Resources["FluentIconButtonStyle"],
+                Width = double.NaN,
+                Height = 30,
+                Content = new System.Windows.Controls.TextBlock
+                {
+                    Text = (output.Selected ? "✓  " : "") + output.Name,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Width = 270
+                }
+            };
+            Label(item, output.Name);
+            item.Click += (_, e) =>
+            {
+                if (output.Selected || Outputs.Select(output.Id)) OutputBack_Click(item, e);
+                else OutputHeading.Text = LocalizationService.SwitchFailed;
+            };
+            OutputList.Children.Add(item);
+        }
+        if (OutputList.Children.Count == 0)
+            OutputHeading.Text = Outputs.Enumerating ? LocalizationService.Output + "…" : LocalizationService.NoOutputs;
+    }
+
+    private void CloseOutputs()
+    {
+        if (OutputPanel.Visibility != Visibility.Visible || Outputs is null) return;
+        Outputs.DevicesChanged -= RenderOutputs;
+        Outputs.SetPickerOpen(false);
+        OutputPanel.Visibility = Visibility.Collapsed;
+        PlayerPanel.Visibility = Visibility.Visible;
+        OutputList.Children.Clear();
+    }
+
+    private void OutputBack_Click(object sender, RoutedEventArgs e)
+    {
+        CloseOutputs();
+        _displayPositionMs = ComputeInstantPositionMs(_state);
+        Dispatcher.BeginInvoke(UpdateProgressVisuals, DispatcherPriority.Loaded);
+        SyncTimerState();
+        OutputButton.Focus();
+    }
+
+    private void SoundSettings_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ms-settings:sound")
+                { UseShellExecute = true });
+            CloseFlyout();
+        }
+        catch (Exception ex) { Log.Warn("Could not open sound settings", ex); }
     }
 
     private void FocusSourceApp_Click(object sender, MouseButtonEventArgs e)
@@ -613,6 +749,7 @@ public partial class FlyoutWindow : Window
 
         _displayPositionMs = _scrubPositionMs;
         UpdateProgressVisuals();
+        SyncTimerState();
         await _mediaService.SeekAsync(_displayPositionMs);
         e.Handled = true;
     }

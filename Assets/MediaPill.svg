@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="512" height="512">
+  <title>MediaPill</title>
+  <defs>
+    <path id="pill" d="M36 102.5 128 32.5A76 76 0 0 1 220 153.5L128 223.5A76 76 0 0 1 36 102.5Z"/>
+    <clipPath id="outline">
+      <use href="#pill"/>
+    </clipPath>
+    <linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="66" y1="115" x2="172" y2="17">
+      <stop stop-color="#187DF6"/>
+      <stop offset=".55" stop-color="#11CFF8"/>
+      <stop offset="1" stop-color="#5EF7E5"/>
+    </linearGradient>
+    <linearGradient id="wave" gradientUnits="userSpaceOnUse" x1="30" y1="224" x2="224" y2="44">
+      <stop stop-color="#6234ED"/>
+      <stop offset=".44" stop-color="#2459F7"/>
+      <stop offset=".82" stop-color="#039CF8"/>
+      <stop offset="1" stop-color="#0FCBEF"/>
+    </linearGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="54" y1="236" x2="228" y2="114">
+      <stop stop-color="#A365FF"/>
+      <stop offset=".45" stop-color="#6644F9"/>
+      <stop offset="1" stop-color="#1D59E2"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="white" stop-opacity=".46"/>
+      <stop offset=".44" stop-color="white" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#130069" stop-opacity=".24"/>
+    </linearGradient>
+    <path id="play" d="M99 94C99 84 109 79 118 84L177 118C185 122.6 185 133.4 177 138L118 172C109 177 99 172 99 162Z"/>
+  </defs>
+  <g clip-path="url(#outline)">
+    <use href="#pill" fill="url(#sky)"/>
+    <path d="M-8 172C28 43 184 99 211 9L266 54V253H-8Z" fill="url(#wave)"/>
+    <path d="M12 201C91 254 136 169 200 151Q251 136 257 85V256H12Z" fill="url(#fold)"/>
+    <use href="#pill" stroke="url(#edge)" stroke-width="4" fill="none"/>
+  </g>
+  <use href="#play" fill="#112887" opacity=".2" transform="translate(0 4)"/>
+  <use href="#play" fill="white"/>
+</svg>

@@ -13,7 +13,6 @@ public sealed class MediaService : IDisposable
     private GlobalSystemMediaTransportControlsSessionManager? _manager;
     private GlobalSystemMediaTransportControlsSession? _activeSession;
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
-    private System.Threading.Timer? _pollTimer;
 
     private string? _pinnedAppId;
     private string? _attachedSessionAppId;
@@ -23,9 +22,12 @@ public sealed class MediaService : IDisposable
     private int _thumbnailRetryCount;
     private volatile bool _invalidateThumbnailCache;
     private volatile bool _refreshPending;
+    private volatile bool _sessionsChanged;
     private bool _disposed;
 
     public MediaState CurrentState { get; private set; } = MediaState.Empty;
+    internal GlobalSystemMediaTransportControlsSession? ActiveSession =>
+        _activeSession is { } session && IsAllowed(session) ? session : null;
 
     /// <summary>
     /// KnownApps key of the app that wins over other playing sessions (Apple Music by default).
@@ -43,12 +45,6 @@ public sealed class MediaService : IDisposable
             _manager.CurrentSessionChanged += OnSessionsListChanged;
             _manager.SessionsChanged += OnSessionsListChanged;
             await RefreshAsync();
-
-            _pollTimer = new System.Threading.Timer(
-                _ => _ = RefreshAsync(),
-                null,
-                Timeout.Infinite,
-                Timeout.Infinite);
         }
         catch (Exception ex)
         {
@@ -94,12 +90,6 @@ public sealed class MediaService : IDisposable
             _manager.CurrentSessionChanged += OnSessionsListChanged;
             _manager.SessionsChanged += OnSessionsListChanged;
 
-            _pollTimer ??= new System.Threading.Timer(
-                _ => _ = RefreshAsync(),
-                null,
-                Timeout.Infinite,
-                Timeout.Infinite);
-
             Log.Info("Media sessions reconnected");
         }
         catch (Exception ex)
@@ -114,31 +104,10 @@ public sealed class MediaService : IDisposable
         await RefreshAsync();
     }
 
-    /// <summary>
-    /// Activa el sondeo ligero cada 1000 ms solo mientras la tarjeta desplegable está abierta;
-    /// cuando se cierra se detiene por completo (0% CPU en reposo; eventos GSMTC mantienen título/estado al día).
-    /// </summary>
-    public void SetActivePolling(bool enabled)
-    {
-        if (_disposed) return;
-
-        try
-        {
-            if (enabled)
-            {
-                _pollTimer?.Change(TimeSpan.FromMilliseconds(1000), TimeSpan.FromMilliseconds(1000));
-                _ = RefreshAsync();
-            }
-            else
-            {
-                _pollTimer?.Change(Timeout.Infinite, Timeout.Infinite);
-            }
-        }
-        catch { }
-    }
-
     private void OnSessionsListChanged(GlobalSystemMediaTransportControlsSessionManager sender, object args)
     {
+        // A replaced session can have the same application ID but different event subscriptions.
+        _sessionsChanged = true;
         _ = RefreshAsync();
     }
 
@@ -164,7 +133,7 @@ public sealed class MediaService : IDisposable
 
         if (_activeSession is not null &&
             target is not null &&
-            string.Equals(_attachedSessionAppId, targetAppId, StringComparison.OrdinalIgnoreCase))
+            !_sessionsChanged && string.Equals(_attachedSessionAppId, targetAppId, StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
@@ -180,6 +149,7 @@ public sealed class MediaService : IDisposable
         }
         catch { }
 
+        _sessionsChanged = false;
         _activeSession = target;
         _attachedSessionAppId = targetAppId;
 
@@ -199,7 +169,24 @@ public sealed class MediaService : IDisposable
         }
     }
 
-    private IReadOnlyList<GlobalSystemMediaTransportControlsSession> GetSessionsSafe()
+    public bool IsPinned => _pinnedAppId is not null;
+
+    public Task UseAutomaticSelectionAsync()
+    {
+        _pinnedAppId = null;
+        return RefreshAsync();
+    }
+
+    public IEnumerable<string> GetSourceKeys() =>
+        GetSessionsSafe(includeIgnored: true).Select(s => KnownApps.FilterKey(SafeGetAppId(s)));
+
+    private static bool IsAllowed(GlobalSystemMediaTransportControlsSession session)
+    {
+        var settings = SettingsService.Current;
+        return KnownApps.IsAllowed(SafeGetAppId(session), settings.MusicOnly, settings.IgnoredApps);
+    }
+
+    private IReadOnlyList<GlobalSystemMediaTransportControlsSession> GetSessionsSafe(bool includeIgnored = false)
     {
         try
         {
@@ -208,7 +195,7 @@ public sealed class MediaService : IDisposable
             {
                 return Array.Empty<GlobalSystemMediaTransportControlsSession>();
             }
-            return list.ToList();
+            return includeIgnored ? list.ToList() : list.Where(IsAllowed).ToList();
         }
         catch
         {
@@ -242,7 +229,8 @@ public sealed class MediaService : IDisposable
     {
         try
         {
-            return _manager?.GetCurrentSession();
+            var session = _manager?.GetCurrentSession();
+            return session is not null && IsAllowed(session) ? session : null;
         }
         catch
         {
@@ -290,13 +278,23 @@ public sealed class MediaService : IDisposable
     {
         if (_disposed) return;
 
-        // Nunca descartar eventos GSMTC que lleguen mientras otro refresco está en curso
-        if (!await _refreshLock.WaitAsync(0))
+        // Mark before taking the gate so an event racing the last iteration cannot be lost.
+        _refreshPending = true;
+        while (_refreshPending && !_disposed && await _refreshLock.WaitAsync(0))
         {
-            _refreshPending = true;
-            return;
+            try
+            {
+                if (_refreshPending) await RefreshCoreAsync();
+            }
+            finally
+            {
+                _refreshLock.Release();
+            }
         }
+    }
 
+    private async Task RefreshCoreAsync()
+    {
         try
         {
             do
@@ -354,10 +352,6 @@ public sealed class MediaService : IDisposable
         {
             // GSMTC sessions can close mid-read; expected, so debug-only
             Log.Debug("Refresh aborted", ex);
-        }
-        finally
-        {
-            _refreshLock.Release();
         }
     }
 
@@ -596,7 +590,7 @@ public sealed class MediaService : IDisposable
     private GlobalSystemMediaTransportControlsSession? GetCommandSession()
     {
         var (resolved, _, _) = ResolveTargetSession();
-        return resolved ?? _activeSession ?? SafeGetCurrentSession();
+        return resolved;
     }
 
     public async Task PlayPauseAsync()
@@ -640,11 +634,8 @@ public sealed class MediaService : IDisposable
         try
         {
             var session = GetCommandSession();
-            bool ok = false;
-            if (session is not null)
-            {
-                ok = await session.TrySkipPreviousAsync();
-            }
+            if (session is null) return;
+            bool ok = await session.TrySkipPreviousAsync();
 
             if (!ok)
             {
@@ -656,7 +647,10 @@ public sealed class MediaService : IDisposable
             }
 
             // Respaldo con tecla multimedia nativa cuando Apple Music reporta IsPreviousEnabled = False
-            if (!ok)
+            var settings = SettingsService.Current;
+            bool filtered = settings.MusicOnly || settings.IgnoredApps.Length > 0;
+            if (!ok && (!filtered || (SafeGetCurrentSession() is { } current &&
+                SafeGetAppId(current) == SafeGetAppId(session))))
             {
                 NativeMethods.SendMediaKey(NativeMethods.VkMediaPrevTrack);
             }
@@ -743,9 +737,6 @@ public sealed class MediaService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-
-        _pollTimer?.Dispose();
-        _pollTimer = null;
 
         AttachToSession(null);
 

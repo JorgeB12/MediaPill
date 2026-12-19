@@ -1,7 +1,6 @@
 using System.Drawing;
 using System.Threading;
 using System.Windows;
-using MediaPill.Helpers;
 using MediaPill.Services;
 using Forms = System.Windows.Forms;
 
@@ -14,31 +13,16 @@ public partial class App : System.Windows.Application
     private Mutex? _singleInstanceMutex;
     private bool _ownsMutex;
     private Forms.NotifyIcon? _trayIcon;
-    private readonly TrayMenuRenderer _trayRenderer = new();
-    private readonly Dictionary<Forms.ToolStripItem, char> _trayGlyphs = new();
-    private Forms.ToolStripMenuItem? _headerItem;
-    private Forms.ToolStripMenuItem? _nowPlayingItem;
-    private Forms.ToolStripMenuItem? _showHideItem;
-    private Forms.ToolStripMenuItem? _startupItem;
-    private Forms.ToolStripMenuItem? _languageMenu;
-    private Forms.ToolStripMenuItem? _langEnglishItem;
-    private Forms.ToolStripMenuItem? _langSpanishItem;
-    private Forms.ToolStripMenuItem? _artworkAccentItem;
-    private Forms.ToolStripMenuItem? _marqueeItem;
-    private Forms.ToolStripMenuItem? _allTaskbarsItem;
-    private Forms.ToolStripMenuItem? _updatesItem;
-    private Forms.ToolStripMenuItem? _hideIdleItem;
-    private Forms.ToolStripMenuItem? _pillProgressItem;
-    private Forms.ToolStripMenuItem? _exitItem;
+    private TrayWindow? _trayWindow;
     private Icon? _appIcon;
     private MainWindow? _mainWindow;
     private readonly List<MainWindow> _secondaryWindows = new();
     private UpdateInfo? _pendingUpdate;
     private bool _installingUpdate;
     private Action? _balloonClickAction;
-    private Forms.ToolStripMenuItem? _installUpdateItem;
     private FlyoutWindow? _flyoutWindow;
     private MediaService? _mediaService;
+    private AudioOutputs? _audioOutputs;
     private ThemeService? _themeService;
 
     protected override async void OnStartup(StartupEventArgs e)
@@ -78,7 +62,9 @@ public partial class App : System.Windows.Application
 
         _themeService = new ThemeService();
         _mediaService = new MediaService();
-        _flyoutWindow = new FlyoutWindow(_mediaService, _themeService);
+        _audioOutputs = new AudioOutputs(_mediaService);
+        _audioOutputs.Configure();
+        _flyoutWindow = new FlyoutWindow(_mediaService, _themeService) { Outputs = _audioOutputs };
         _mediaService.PriorityAppKey = SettingsService.Current.PriorityApp;
         SettingsService.Changed += OnSettingsChanged;
 
@@ -115,7 +101,8 @@ public partial class App : System.Windows.Application
     {
         Dispatcher.BeginInvoke(() =>
         {
-            if (previous.PriorityApp != next.PriorityApp && _mediaService is not null)
+            if (_mediaService is not null && (previous.PriorityApp != next.PriorityApp ||
+                previous.IgnoredApps != next.IgnoredApps || previous.MusicOnly != next.MusicOnly))
             {
                 _mediaService.PriorityAppKey = next.PriorityApp;
                 _ = _mediaService.RefreshAsync();
@@ -125,6 +112,8 @@ public partial class App : System.Windows.Application
             {
                 SyncSecondaryPills();
             }
+            if (previous.PauseOnDisconnect != next.PauseOnDisconnect ||
+                previous.ResumeOnReconnect != next.ResumeOnReconnect) _audioOutputs?.Configure();
         });
     }
 
@@ -156,6 +145,7 @@ public partial class App : System.Windows.Application
             await Task.Delay(TimeSpan.FromSeconds(2));
 
             if (_mediaService is not null) await _mediaService.ReconnectAsync();
+            _audioOutputs?.Configure();
             SyncSecondaryPills();
             _mainWindow?.RefreshPlacement();
             foreach (var pill in _secondaryWindows) pill.RefreshPlacement();
@@ -218,13 +208,14 @@ public partial class App : System.Windows.Application
     private async Task CheckForUpdatesOnStartupAsync()
     {
         var settings = SettingsService.Current;
-        if (!settings.CheckForUpdates || DateTimeOffset.UtcNow - settings.LastUpdateCheck < TimeSpan.FromDays(1))
+        if (settings.UltraLowPower || !settings.CheckForUpdates || DateTimeOffset.UtcNow - settings.LastUpdateCheck < TimeSpan.FromDays(1))
         {
             return;
         }
 
         // Don't compete with startup work (or a fresh logon's network setup)
         await Task.Delay(TimeSpan.FromSeconds(45));
+        if (SettingsService.Current.UltraLowPower || !SettingsService.Current.CheckForUpdates) return;
 
         var update = await UpdateService.CheckAsync();
         SettingsService.Update(x => x with { LastUpdateCheck = DateTimeOffset.UtcNow });
@@ -232,7 +223,7 @@ public partial class App : System.Windows.Application
 
         Log.Info($"Update available: {update.Tag} (installable in place: {update.CanInstall})");
         _pendingUpdate = update;
-        UpdateTrayLocalization();
+        _trayWindow?.SetUpdate(update, _installingUpdate);
 
         ShowBalloon(
             LocalizationService.UpdateAvailableTitle,
@@ -267,7 +258,7 @@ public partial class App : System.Windows.Application
 
         _installingUpdate = true;
         if (_trayIcon is not null) _trayIcon.Text = LocalizationService.Updating;
-        if (_installUpdateItem is not null) _installUpdateItem.Enabled = false;
+        _trayWindow?.SetUpdate(update, true);
 
         try
         {
@@ -297,7 +288,7 @@ public partial class App : System.Windows.Application
         {
             _installingUpdate = false;
             if (_trayIcon is not null) _trayIcon.Text = "MediaPill";
-            if (_installUpdateItem is not null) _installUpdateItem.Enabled = true;
+            _trayWindow?.SetUpdate(update, false);
         }
     }
 
@@ -327,118 +318,11 @@ public partial class App : System.Windows.Application
     private void SetupTrayIcon()
     {
         _appIcon = LoadAppIcon();
-
-        using (var screen = Graphics.FromHwnd(IntPtr.Zero))
-        {
-            _trayRenderer.Scale = screen.DpiX / 96f;
-        }
-
-        float scale = _trayRenderer.Scale;
-        int iconPx = (int)Math.Round(16 * scale);
-        var itemPadding = new Forms.Padding(0, (int)(5 * scale), 0, (int)(5 * scale));
-
-        var menu = new Forms.ContextMenuStrip
-        {
-            Renderer = _trayRenderer,
-            Font = new Font("Segoe UI", 10f),
-            ImageScalingSize = new System.Drawing.Size(iconPx, iconPx),
-            ShowCheckMargin = false,
-            ShowImageMargin = true,
-            Padding = new Forms.Padding(0, (int)(4 * scale), 0, (int)(4 * scale))
-        };
-
-        Forms.ToolStripMenuItem Item(string text, char glyph, EventHandler? onClick = null)
-        {
-            var item = new Forms.ToolStripMenuItem(text) { Padding = itemPadding };
-            if (glyph != '\0') _trayGlyphs[item] = glyph;
-            if (onClick is not null) item.Click += onClick;
-            return item;
-        }
-
-        _headerItem = new Forms.ToolStripMenuItem("MediaPill")
-        {
-            Tag = TrayMenuRenderer.LabelTag,
-            Padding = itemPadding,
-            Image = new Icon(_appIcon, iconPx, iconPx).ToBitmap()
-        };
-        menu.Items.Add(_headerItem);
-        menu.Items.Add(new Forms.ToolStripSeparator());
-
-        _nowPlayingItem = Item(string.Empty, '\uE8D6');
-        _nowPlayingItem.Enabled = false;
-        menu.Items.Add(_nowPlayingItem);
-
-        _showHideItem = Item(LocalizationService.ShowHide, '\uE890', (_, _) => ToggleWindowVisibility());
-        menu.Items.Add(_showHideItem);
-        menu.Items.Add(new Forms.ToolStripSeparator());
-
-        _startupItem = new Forms.ToolStripMenuItem(LocalizationService.StartWithWindows)
-        {
-            CheckOnClick = true,
-            Checked = StartupService.IsEnabled(),
-            Padding = itemPadding
-        };
-        _startupItem.Click += (_, _) =>
-        {
-            if (!StartupService.SetEnabled(_startupItem.Checked))
-            {
-                _startupItem.Checked = StartupService.IsEnabled();
-            }
-        };
-        menu.Items.Add(_startupItem);
-
-        _artworkAccentItem = SettingToggle(s => s.ArtworkAccent, (s, on) => s with { ArtworkAccent = on }, itemPadding);
-        _marqueeItem = SettingToggle(s => s.TitleMarquee, (s, on) => s with { TitleMarquee = on }, itemPadding);
-        _allTaskbarsItem = SettingToggle(s => s.ShowOnAllTaskbars, (s, on) => s with { ShowOnAllTaskbars = on }, itemPadding);
-        _updatesItem = SettingToggle(s => s.CheckForUpdates, (s, on) => s with { CheckForUpdates = on }, itemPadding);
-        _hideIdleItem = SettingToggle(s => s.HideWhenNoMedia, (s, on) => s with { HideWhenNoMedia = on }, itemPadding);
-        _pillProgressItem = SettingToggle(s => s.ShowPillProgress, (s, on) => s with { ShowPillProgress = on }, itemPadding);
-        menu.Items.Add(_artworkAccentItem);
-        menu.Items.Add(_marqueeItem);
-        menu.Items.Add(_pillProgressItem);
-        menu.Items.Add(_hideIdleItem);
-        menu.Items.Add(_allTaskbarsItem);
-        menu.Items.Add(_updatesItem);
-
-        _languageMenu = Item(LocalizationService.Language, '\uE774');
-        _langEnglishItem = new Forms.ToolStripMenuItem("English") { Padding = itemPadding };
-        _langEnglishItem.Click += (_, _) => LocalizationService.SetLanguage(AppLanguage.English);
-        _langSpanishItem = new Forms.ToolStripMenuItem("Español") { Padding = itemPadding };
-        _langSpanishItem.Click += (_, _) => LocalizationService.SetLanguage(AppLanguage.Spanish);
-        _languageMenu.DropDownItems.Add(_langEnglishItem);
-        _languageMenu.DropDownItems.Add(_langSpanishItem);
-        _languageMenu.DropDown.Renderer = _trayRenderer;
-        _languageMenu.DropDown.Font = menu.Font;
-        _languageMenu.DropDown.Padding = menu.Padding;
-        _languageMenu.DropDown.Opened += (_, _) => RoundCorners(_languageMenu.DropDown.Handle);
-        menu.Items.Add(_languageMenu);
-        menu.Items.Add(new Forms.ToolStripSeparator());
-
-        _installUpdateItem = Item(string.Empty, '\uE896', (_, _) => _ = InstallPendingUpdateAsync());
-        _installUpdateItem.Visible = false;
-        menu.Items.Add(_installUpdateItem);
-
-        _exitItem = Item(LocalizationService.Exit, '\uE7E8', (_, _) => Shutdown());
-        menu.Items.Add(_exitItem);
-
-        menu.Opening += (_, _) =>
-        {
-            // Start with Windows can be changed outside the app (Task Manager); re-read it on open
-            if (_startupItem is not null) _startupItem.Checked = StartupService.IsEnabled();
-            UpdateNowPlayingItem();
-            RefreshTrayVisuals();
-        };
-        menu.Opened += (_, _) => RoundCorners(menu.Handle);
-
-        UpdateTrayLocalization();
-        LocalizationService.LanguageChanged += OnLanguageChanged;
-
         _trayIcon = new Forms.NotifyIcon
         {
             Icon = _appIcon,
             Text = "MediaPill",
-            Visible = true,
-            ContextMenuStrip = menu
+            Visible = true
         };
 
         _trayIcon.BalloonTipClicked += (_, _) => _balloonClickAction?.Invoke();
@@ -448,98 +332,22 @@ public partial class App : System.Windows.Application
             {
                 ToggleWindowVisibility();
             }
-        };
-    }
-
-    /// <summary>Re-renders icons and checkboxes for the current Windows theme and setting states.</summary>
-    private void RefreshTrayVisuals()
-    {
-        _trayRenderer.IsLight = _themeService?.Current.IsLightTheme ?? false;
-        int iconPx = (int)Math.Round(16 * _trayRenderer.Scale);
-
-        foreach (var (item, glyph) in _trayGlyphs)
-        {
-            var color = item.Enabled ? (System.Drawing.Color?)null : _trayRenderer.Muted;
-            ReplaceImage(item, _trayRenderer.Icon(glyph, iconPx, color));
-        }
-
-        foreach (var toggle in new[] { _startupItem, _artworkAccentItem, _marqueeItem, _pillProgressItem, _hideIdleItem, _allTaskbarsItem, _updatesItem })
-        {
-            if (toggle is not null) ReplaceImage(toggle, _trayRenderer.Checkbox(toggle.Checked, iconPx));
-        }
-    }
-
-    private static void ReplaceImage(Forms.ToolStripItem item, Image image)
-    {
-        var old = item.Image;
-        item.Image = image;
-        old?.Dispose();
-    }
-
-    private void UpdateNowPlayingItem()
-    {
-        if (_nowPlayingItem is null) return;
-
-        var state = _mediaService?.CurrentState;
-        string text = state is { HasSession: true }
-            ? LocalizationService.TrackBy(
-                string.IsNullOrWhiteSpace(state.Title) ? LocalizationService.NowPlaying : state.Title,
-                state.Artist)
-            : LocalizationService.NoMediaPlaying;
-
-        const int maxLength = 42;
-        _nowPlayingItem.Text = text.Length > maxLength ? text[..(maxLength - 1)].TrimEnd() + "…" : text;
-    }
-
-    private static void RoundCorners(IntPtr hwnd)
-    {
-        int round = 2; // DWMWCP_ROUND
-        NativeMethods.DwmSetWindowAttribute(hwnd, NativeMethods.DwmwaWindowCornerPreference, ref round, sizeof(int));
-    }
-
-    /// <summary>A checkable tray item bound to one boolean setting.</summary>
-    private static Forms.ToolStripMenuItem SettingToggle(
-        Func<AppSettings, bool> read, Func<AppSettings, bool, AppSettings> write, Forms.Padding padding)
-    {
-        var item = new Forms.ToolStripMenuItem
-        {
-            CheckOnClick = true,
-            Checked = read(SettingsService.Current),
-            Padding = padding
-        };
-        item.Click += (_, _) => SettingsService.Update(s => write(s, item.Checked));
-        return item;
-    }
-
-    private void OnLanguageChanged(AppLanguage _)
-    {
-        Dispatcher.BeginInvoke(UpdateTrayLocalization);
-    }
-
-    private void UpdateTrayLocalization()
-    {
-        if (_showHideItem is not null) _showHideItem.Text = LocalizationService.ShowHide;
-        if (_startupItem is not null) _startupItem.Text = LocalizationService.StartWithWindows;
-        if (_languageMenu is not null) _languageMenu.Text = LocalizationService.Language;
-        if (_artworkAccentItem is not null) _artworkAccentItem.Text = LocalizationService.ArtworkAccent;
-        if (_marqueeItem is not null) _marqueeItem.Text = LocalizationService.TitleMarquee;
-        if (_allTaskbarsItem is not null) _allTaskbarsItem.Text = LocalizationService.ShowOnAllTaskbars;
-        if (_updatesItem is not null) _updatesItem.Text = LocalizationService.CheckForUpdates;
-        if (_hideIdleItem is not null) _hideIdleItem.Text = LocalizationService.HideWhenNoMedia;
-        if (_pillProgressItem is not null) _pillProgressItem.Text = LocalizationService.ShowPillProgress;
-        if (_exitItem is not null) _exitItem.Text = LocalizationService.Exit;
-        if (_installUpdateItem is not null)
-        {
-            _installUpdateItem.Visible = _pendingUpdate is not null;
-            if (_pendingUpdate is not null)
+            else if (args.Button == Forms.MouseButtons.Right)
             {
-                _installUpdateItem.Text = LocalizationService.InstallUpdate(_pendingUpdate.Version.ToString(3));
+                ShowTrayMenu();
             }
-        }
+        };
+    }
 
-        bool isSpanish = LocalizationService.CurrentLanguage == AppLanguage.Spanish;
-        if (_langEnglishItem is not null) _langEnglishItem.Checked = !isSpanish;
-        if (_langSpanishItem is not null) _langSpanishItem.Checked = isSpanish;
+    private void ShowTrayMenu()
+    {
+        if (_mediaService is null || _themeService is null || _mainWindow is null || _flyoutWindow is null) return;
+        _trayWindow?.Close();
+        _trayWindow = new TrayWindow(_mediaService, _themeService, _flyoutWindow,
+            !_mainWindow.IsHiddenByUser, ToggleWindowVisibility, InstallPendingUpdateAsync, Shutdown);
+        _trayWindow.Closed += (_, _) => _trayWindow = null;
+        _trayWindow.SetUpdate(_pendingUpdate, _installingUpdate);
+        _trayWindow.OpenAt(Forms.Cursor.Position);
     }
 
     private void ToggleWindowVisibility()
@@ -561,7 +369,7 @@ public partial class App : System.Windows.Application
             if (resourceInfo?.Stream is not null)
             {
                 using var stream = resourceInfo.Stream;
-                return new Icon(stream);
+                return new Icon(stream, Forms.SystemInformation.SmallIconSize);
             }
         }
         catch { }
@@ -583,7 +391,7 @@ public partial class App : System.Windows.Application
     protected override void OnExit(ExitEventArgs e)
     {
         if (_ownsMutex) Log.Info("MediaPill exiting");
-        LocalizationService.LanguageChanged -= OnLanguageChanged;
+        _trayWindow?.Close();
         SettingsService.Changed -= OnSettingsChanged;
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
@@ -608,6 +416,7 @@ public partial class App : System.Windows.Application
         _mainWindow?.Close();
         _mainWindow = null;
 
+        _audioOutputs?.Dispose();
         _mediaService?.Dispose();
         _mediaService = null;
 

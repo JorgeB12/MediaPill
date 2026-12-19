@@ -19,8 +19,12 @@ public static class ArtworkColor
 
     public static (byte R, byte G, byte B)? Dominant(byte[] bgra) => Dominant(bgra.AsSpan());
 
-    public static (byte R, byte G, byte B)? Dominant(ReadOnlySpan<byte> bgra)
+    public static (byte R, byte G, byte B)? Dominant(ReadOnlySpan<byte> bgra) => Dominant(bgra, out _);
+
+    public static (byte R, byte G, byte B)? Dominant(ReadOnlySpan<byte> bgra,
+        out (byte R, byte G, byte B)? secondary)
     {
+        secondary = null;
         Span<double> weight = stackalloc double[HueBuckets];
         Span<double> sumR = stackalloc double[HueBuckets];
         Span<double> sumG = stackalloc double[HueBuckets];
@@ -54,8 +58,27 @@ public static class ArtworkColor
             if (weight[k] > weight[best]) best = k;
         }
 
+        int second = (best + 2) % HueBuckets;
+        for (int offset = 2; offset <= HueBuckets - 2; offset++)
+        {
+            int k = (best + offset) % HueBuckets;
+            if (weight[k] > weight[second]) second = k;
+        }
+        double ws = weight[second];
+        if (ws >= weight[best] * 0.05)
+            secondary = ((byte)Math.Round(sumR[second] / ws), (byte)Math.Round(sumG[second] / ws),
+                (byte)Math.Round(sumB[second] / ws));
+
         double wb = weight[best];
         return ((byte)Math.Round(sumR[best] / wb), (byte)Math.Round(sumG[best] / wb), (byte)Math.Round(sumB[best] / wb));
+    }
+
+    public static (byte R, byte G, byte B) Background((byte R, byte G, byte B) color, bool light, bool subtle)
+    {
+        // Bound every channel even when the cover is pure white or black.
+        double amount = subtle ? 0.09 : 0.20;
+        byte Mix(byte value) => (byte)Math.Round((light ? 250 : 18) * (1 - amount) + value * amount);
+        return (Mix(color.R), Mix(color.G), Mix(color.B));
     }
 
     /// <summary>

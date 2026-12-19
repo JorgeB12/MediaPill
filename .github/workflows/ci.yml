@@ -23,3 +23,6 @@ jobs:
 
       - name: Run unit tests
         run: dotnet test tests/MediaPill.Tests/MediaPill.Tests.csproj -c Release --logger "console;verbosity=normal"
+
+      - name: Run Windows UI tests
+        run: dotnet test tests/MediaPill.WindowsTests/MediaPill.WindowsTests.csproj -c Release --logger "console;verbosity=normal"
